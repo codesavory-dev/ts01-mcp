@@ -19,7 +19,7 @@ No MCP tool can approve. Only the deck (or the simulator) can.
 Needs Node 20+ and [Claude Code](https://docs.claude.com/en/docs/claude-code).
 
 ```bash
-git clone https://github.com/codesavory/ts01-mcp && cd ts01-mcp
+git clone https://github.com/codesavory-dev/ts01-mcp && cd ts01-mcp
 npm install
 claude mcp add ts01 -- node "$PWD/src/cli.js" --stdio
 ```
