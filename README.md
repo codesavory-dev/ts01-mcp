@@ -1,0 +1,75 @@
+# ts01-mcp
+
+An MCP server that makes an AI agent ask before it acts. The agent files a request, the request shows on a [Thirdstop TS-01](https://ts01.codesavory.dev) e-ink deck, and nothing is approved until you press the deck's red edge with your fingerprint.
+
+No deck yet? It ships with a screen simulator, so you can try the whole flow in a browser tab.
+
+![TS-01 screen simulator](docs/simulator.png)
+
+```
+Claude Code ──MCP (stdio)──▶ ts01-mcp ──▶ TS-01 deck, or the simulator at http://127.0.0.1:8788
+  request_approval                         you press: approve / swipe away: deny
+  get_decision  ◀──────────────────────────
+```
+
+No MCP tool can approve. Only the deck (or the simulator) can.
+
+## Try it in 3 steps
+
+Needs Node 20+ and [Claude Code](https://docs.claude.com/en/docs/claude-code).
+
+```bash
+git clone https://github.com/codesavory/ts01-mcp && cd ts01-mcp
+npm install
+claude mcp add ts01 -- node "$PWD/src/cli.js" --stdio
+```
+
+Then open http://127.0.0.1:8788 and ask Claude Code something like:
+
+> Before you delete the build folder, ask me on the TS-01 and wait for my decision.
+
+The request shows on the simulator screen. Press the red edge to approve, or "Swipe away" to deny. Claude Code sees the result through `get_decision`.
+
+If port 8788 is taken, the server picks a free one and returns it to the agent as `screen_url`.
+
+## Tools
+
+| Tool | Read / Write | Input | Returns |
+|---|---|---|---|
+| `request_approval` | Write (shows on deck, runs nothing) | `title`, `detail?`, `kind?`, `amount?`, `recipient?`, `agent?`, `expires_in_s?` | request with `status: pending` (+ `screen_url` in simulator mode) |
+| `get_decision` | Read | `id` | `pending`, `approved`, `denied`, `expired` or `cancelled` |
+| `list_pending` | Read | none | `{count, items}` oldest first |
+| `cancel_request` | Write | `id` | request, `cancelled` if it was pending |
+
+`kind` is one of `email`, `message`, `purchase`, `booking`, `code`, `other`. Requests expire after 15 min by default (max 24 h). Requests are immutable: if the price, recipient or scope changes, the agent files a new one.
+
+## Modes
+
+| Mode | Command | Who decides |
+|---|---|---|
+| Local, simulator (default) | `node src/cli.js --stdio` | browser at `:8788` |
+| Local, no simulator | `node src/cli.js --stdio --no-sim` | nobody yet (requests expire) |
+| HTTP, real deck | `TS01_API_KEY=... TS01_DEVICE_TOKEN=... node src/cli.js --http` | deck polls `/device/pending`, posts `/device/decision` |
+| HTTP + simulator | add `--sim` | browser at `:8788` |
+
+Agents use `Authorization: Bearer $TS01_API_KEY`. The deck uses its own `TS01_DEVICE_TOKEN`, so an agent key can't press the button. Generate both yourself (for example `openssl rand -hex 32`) and keep them out of files.
+
+`node src/sim.js [approve|deny <id>]` is a terminal stand-in for the deck in HTTP mode.
+
+## Security notes
+
+- The simulator listens on 127.0.0.1 only, checks the Host header and needs a custom header plus same origin, so other web pages can't press it.
+- A local program with a shell could still call the simulator. It's a demo of the flow. On real hardware the fingerprint press is the boundary.
+- Everything stays in memory on your machine. Nothing is sent to Thirdstop.
+
+## Test
+
+```bash
+npm test
+```
+
+Covers the tool list and read/write hints, approve, deny, cancel, expiry, auth on both sides, bad input and the simulator's guards.
+
+## License
+
+Apache-2.0. See LICENSE. "TS-01" and "Thirdstop" are trademarks of Codesavory LLC and are not licensed.

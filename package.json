@@ -1,0 +1,36 @@
+{
+  "name": "ts01-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that puts AI agent actions on a Thirdstop TS-01 e-ink deck for a fingerprint approval. Ships a screen simulator, no hardware needed.",
+  "type": "module",
+  "bin": {
+    "ts01-mcp": "src/cli.js"
+  },
+  "scripts": {
+    "start": "node src/cli.js --http",
+    "stdio": "node src/cli.js --stdio",
+    "sim": "node src/sim.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25.0"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "human-in-the-loop",
+    "approval",
+    "e-ink"
+  ],
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ]
+}
