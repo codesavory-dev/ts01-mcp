@@ -1,5 +1,7 @@
 # ts01-mcp
 
+[![ts01-mcp MCP server](https://glama.ai/mcp/servers/codesavory-dev/ts01-mcp/badges/score.svg)](https://glama.ai/mcp/servers/codesavory-dev/ts01-mcp)
+
 An MCP server that makes an AI agent ask before it acts. The agent files a request, the request shows on a [Thirdstop TS-01](https://ts01.codesavory.dev) e-ink deck, and nothing is approved until you press the deck's red edge with your fingerprint.
 
 No deck yet? It ships with a screen simulator, so you can try the whole flow in a browser tab.
@@ -31,6 +33,10 @@ Then open http://127.0.0.1:8788 and ask Claude Code something like:
 The request shows on the simulator screen. Press the red edge to approve, or "Swipe away" to deny. Claude Code sees the result through `get_decision`.
 
 If port 8788 is taken, the server picks a free one and returns it to the agent as `screen_url`.
+
+## Try it on Glama
+
+The server is listed on [Glama](https://glama.ai/mcp/servers/codesavory-dev/ts01-mcp). There you can browse its tools, check its quality score, and test it online with the [MCP Inspector](https://glama.ai/mcp/inspector) before you install anything.
 
 ## Tools
 
