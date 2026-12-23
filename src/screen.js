@@ -22,17 +22,18 @@ const PAGE = `<!doctype html>
   * { box-sizing:border-box; }
   body { margin:0; min-height:100vh; display:grid; place-items:center; background:#2b2b2b;
          font-family: ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  body > div { width:min(884px, 100vw - 24px); }
   .deck { display:flex; align-items:stretch; background:#1b1b1b; padding:22px 0 22px 22px;
           border-radius:18px; box-shadow:0 20px 60px #0008; }
-  .screen { width:800px; height:480px; background:var(--paper); color:var(--ink); padding:34px 40px;
+  .screen { flex:1; min-width:0; height:480px; overflow-wrap:anywhere; background:var(--paper); color:var(--ink); padding:34px 40px;
             display:flex; flex-direction:column; filter:grayscale(1) contrast(1.05); }
-  .edge { width:44px; margin-left:18px; background:var(--edge); border-radius:0 18px 18px 0;
+  .edge { flex:none; width:44px; margin-left:18px; background:var(--edge); border-radius:0 18px 18px 0;
           border:0; cursor:pointer; color:#fff; writing-mode:vertical-rl; font-weight:700;
           letter-spacing:.2em; font-size:12px; }
   .edge:disabled { background:#5a1a22; cursor:default; color:#fff6; }
   .top { display:flex; justify-content:space-between; font-size:15px; color:var(--dim);
          text-transform:uppercase; letter-spacing:.12em; }
-  h1 { font-size:44px; line-height:1.1; margin:26px 0 14px; font-weight:800; }
+  h1 { font-size:clamp(26px, 6vw, 44px); line-height:1.1; margin:26px 0 14px; font-weight:800; }
   .detail { font-size:21px; line-height:1.4; flex:1; overflow:auto; }
   .meta { font-size:20px; margin-top:10px; }
   .meta b { display:inline-block; width:120px; color:var(--dim); font-weight:600; }
@@ -41,6 +42,7 @@ const PAGE = `<!doctype html>
   .deny { background:none; border:2px solid var(--ink); padding:8px 16px; font-size:16px; cursor:pointer; }
   .idle { margin:auto; text-align:center; font-size:30px; color:var(--dim); }
   .note { color:#bbb; font-size:13px; text-align:center; margin-top:14px; }
+  @media (max-width:600px) { .deck { padding:12px 0 12px 12px; } .screen { padding:20px 18px; } .edge { margin-left:10px; } .meta b { width:90px; } }
 </style></head>
 <body><div>
   <div class="deck">

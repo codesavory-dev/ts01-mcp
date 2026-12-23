@@ -69,6 +69,17 @@ export class ApprovalQueue {
     return it ? { ...it } : null;
   }
 
+  // Resolves as soon as the request is no longer pending, or after waitS seconds.
+  async waitFor(id, waitS = 0) {
+    const until = Date.now() + waitS * 1000;
+    let it = this.get(id);
+    while (it?.status === STATUS.PENDING && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 250));
+      it = this.get(id);
+    }
+    return it;
+  }
+
   pending() {
     this.#sweep();
     return [...this.items.values()]

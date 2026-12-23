@@ -1,0 +1,15 @@
+{
+  "name": "thirdstop-ts01",
+  "displayName": "Thirdstop TS-01",
+  "version": "0.1.0",
+  "description": "Claude asks before it acts: the exact action shows on an approval screen in your browser, and Claude waits for your press. A preview of the Thirdstop TS-01 desk device.",
+  "author": {
+    "name": "Thirdstop",
+    "email": "support@codesavory.dev",
+    "url": "https://ts01.codesavory.dev"
+  },
+  "homepage": "https://ts01.codesavory.dev/docs",
+  "repository": "https://github.com/codesavory-dev/ts01-mcp",
+  "license": "Apache-2.0",
+  "keywords": ["approval", "human-in-the-loop", "permissions", "e-ink"]
+}

@@ -85,11 +85,14 @@ export function buildMcp(queue, { screenUrl } = {}) {
       description:
         "Read the status of a request: pending, approved, denied, expired or cancelled. " +
         "Only treat the action as allowed when status is approved.",
-      inputSchema: { id: z.string().uuid().describe("Id returned by request_approval") },
+      inputSchema: {
+        id: z.string().uuid().describe("Id returned by request_approval"),
+        wait_s: z.number().int().min(0).max(50).optional().describe("Wait up to this many seconds for a decision before answering. Default 0"),
+      },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ id }) => {
-      const it = queue.get(id);
+    async ({ id, wait_s }) => {
+      const it = await queue.waitFor(id, wait_s ?? 0);
       return it ? ok(publicView(it)) : fail(`no request with id ${id}`);
     },
   );

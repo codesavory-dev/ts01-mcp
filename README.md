@@ -34,6 +34,14 @@ The request shows on the simulator screen. Press the red edge to approve, or "Sw
 
 If port 8788 is taken, the server picks a free one and returns it to the agent as `screen_url`.
 
+## Install as a Claude Code plugin
+
+The [`plugin/`](plugin) folder packages the same tools with a skill that tells Claude when to ask. It has no dependencies.
+
+```
+/plugin install thirdstop-ts01 --marketplace codesavory-dev/ts01-mcp
+```
+
 ## Try it on Glama
 
 The server is listed on [Glama](https://glama.ai/mcp/servers/codesavory-dev/ts01-mcp). There you can browse its tools, check its quality score, and test it online with the [MCP Inspector](https://glama.ai/mcp/inspector) before you install anything.
@@ -43,7 +51,7 @@ The server is listed on [Glama](https://glama.ai/mcp/servers/codesavory-dev/ts01
 | Tool | Read / Write | Input | Returns |
 |---|---|---|---|
 | `request_approval` | Write (shows on deck, runs nothing) | `title`, `detail?`, `kind?`, `amount?`, `recipient?`, `agent?`, `expires_in_s?` | request with `status: pending` (+ `screen_url` in simulator mode) |
-| `get_decision` | Read | `id` | `pending`, `approved`, `denied`, `expired` or `cancelled` |
+| `get_decision` | Read | `id`, `wait_s?` | `pending`, `approved`, `denied`, `expired` or `cancelled` |
 | `list_pending` | Read | none | `{count, items}` oldest first |
 | `cancel_request` | Write | `id` | request, `cancelled` if it was pending |
 
@@ -73,6 +81,8 @@ Agents use `Authorization: Bearer $TS01_API_KEY`. The deck uses its own `TS01_DE
 ```bash
 npm test
 ```
+
+`plugin/server/queue.mjs` and `screen.mjs` are copies of the files in `src`. After changing those, copy them over. A test fails if they differ.
 
 Covers the tool list and read/write hints, approve, deny, cancel, expiry, auth on both sides, bad input and the simulator's guards.
 

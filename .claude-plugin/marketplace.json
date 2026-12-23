@@ -1,0 +1,12 @@
+{
+  "name": "thirdstop",
+  "description": "Plugins from Thirdstop, makers of the TS-01 desk device.",
+  "owner": { "name": "Thirdstop", "email": "support@codesavory.dev" },
+  "plugins": [
+    {
+      "name": "thirdstop-ts01",
+      "source": "./plugin",
+      "description": "Claude asks before it acts: the exact action shows on an approval screen in your browser, and Claude waits for your press."
+    }
+  ]
+}
