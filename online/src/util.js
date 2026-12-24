@@ -6,7 +6,7 @@ export const json = (code, body, headers = {}) =>
 // nonce: the page has a script. form: it posts a form that ends on another site,
 // which form-action would block in Chrome, so that directive is left out.
 export function page(html, { status = 200, nonce = "", form = false, headers = new Headers() } = {}) {
-  const csp = ["default-src 'none'", "style-src 'unsafe-inline'", "connect-src 'self'", "base-uri 'none'", "frame-ancestors 'none'"];
+  const csp = ["default-src 'none'", "style-src 'unsafe-inline'", "img-src data:", "connect-src 'self'", "base-uri 'none'", "frame-ancestors 'none'"];
   if (!form) csp.push("form-action 'none'");
   if (nonce) csp.push(`script-src 'nonce-${nonce}'`);
   headers.set("content-type", "text/html; charset=utf-8");

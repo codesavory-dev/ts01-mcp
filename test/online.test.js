@@ -90,6 +90,8 @@ it("consent names the app, and every tool has a title and hints", async () => {
   assert.match(html, /Claude Code/);
   assert.match(html, /claude\.ai/);
   assert.match(html, /app on this computer/);
+  assert.match(html, /<button[^>]*value="allow"[^>]*><img src="data:image\/png[^>]*>Sign in with Google</);
+  assert.match(html, /accounts\.google\.com/);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name), ["request_approval", "get_decision", "cancel_request"]);
   for (const t of tools) assert.ok(t.title && typeof t.annotations.readOnlyHint === "boolean");
