@@ -5,9 +5,9 @@
   "compatibility_date": "2026-09-01",
   // Needed to fetch app identity documents safely.
   "compatibility_flags": ["global_fetch_strictly_public"],
-  // Before deploying: fill in GOOGLE_CLIENT_ID and the KV id, and set the secret
+  // Before deploying: fill in the KV id, and set the secret
   // GOOGLE_CLIENT_SECRET with: npx wrangler secret put GOOGLE_CLIENT_SECRET
-  "vars": { "ORIGIN": "https://ts01-mcp.codesavory.dev", "GOOGLE_CLIENT_ID": "" },
+  "vars": { "ORIGIN": "https://ts01-mcp.codesavory.dev", "GOOGLE_CLIENT_ID": "478062067632-r4vo7udh1qacklc3ev633dr5j4tcm0gv.apps.googleusercontent.com" },
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "local" }],
   "workers_dev": false,
   "preview_urls": false,
