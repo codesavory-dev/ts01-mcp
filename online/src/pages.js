@@ -46,6 +46,7 @@ export const requestPage = (nonce) => `<!doctype html>
   .deny { background:none; border:2px solid var(--ink); color:var(--ink); padding:12px 20px; font-size:16px; cursor:pointer; }
   .idle { margin:auto; text-align:center; font-size:28px; }
   .idle .google { margin-top:20px; }
+  .idle .tell { display:inline-block; margin-top:22px; font-size:15px; color:inherit; }
   .note { color:#c4c4c4; font-size:14px; line-height:1.5; text-align:center; margin:14px 0 0; } .note a { color:inherit; }
   @media (max-width:600px) { .deck { padding:12px 0 12px 12px; } .screen { padding:20px 18px; } .edge { margin-left:10px; } }
 </style></head>
@@ -87,6 +88,13 @@ function finish(status) {
     const go = document.getElementById(status).content.firstElementChild.cloneNode(true);
     go.href = "/login?r=" + location.pathname.slice(3);
     box.append(document.createElement("br"), go);
+  }
+  // After a decision: a plain link to the TS-01 site. This page collects nothing more.
+  if (status === "approved" || status === "denied") {
+    const ask = el("a", "tell", "Has an agent ever done something you didn't want? Tell us");
+    ask.href = "https://ts01.codesavory.dev/#waitlist";
+    ask.target = "_blank"; ask.rel = "noopener";
+    box.append(document.createElement("br"), ask);
   }
   screen_.replaceChildren(box);
 }
