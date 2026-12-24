@@ -1,0 +1,17 @@
+{
+  "description": "TS-01 gate: holds risky tool calls until you approve them on your own screen.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs\"",
+            "timeout": 330
+          }
+        ]
+      }
+    ]
+  }
+}
