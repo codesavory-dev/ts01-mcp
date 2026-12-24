@@ -42,6 +42,15 @@ The [`plugin/`](plugin) folder packages the same tools with a skill that tells C
 /plugin install thirdstop-ts01 --marketplace codesavory-dev/ts01-mcp
 ```
 
+## Online version
+
+[`online/`](online) is the same idea as a hosted connector: a Cloudflare Worker with no dependencies and no sign-in. Each request gets its own private approval link, and its text is deleted once it is decided. There is no `list_pending`, because without accounts there is no "your" list.
+
+```bash
+npm run online        # http://127.0.0.1:8795
+npm run test:online   # in another terminal
+```
+
 ## Try it on Glama
 
 The server is listed on [Glama](https://glama.ai/mcp/servers/codesavory-dev/ts01-mcp). There you can browse its tools, check its quality score, and test it online with the [MCP Inspector](https://glama.ai/mcp/inspector) before you install anything.

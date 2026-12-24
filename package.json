@@ -10,7 +10,9 @@
     "start": "node src/cli.js --http",
     "stdio": "node src/cli.js --stdio",
     "sim": "node src/sim.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "online": "npx wrangler@4 dev --config online/wrangler.jsonc --port 8795 --ip 127.0.0.1 --local-upstream 127.0.0.1:8795",
+    "test:online": "ONLINE_URL=${ONLINE_URL:-http://127.0.0.1:8795} node --test test/online.test.js"
   },
   "engines": {
     "node": ">=20"
