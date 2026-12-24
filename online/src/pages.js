@@ -1,28 +1,41 @@
 // The pages: approve or deny one request, connect an app, docs, privacy.
 
-import { GOOGLE_G } from "./google-logo.js";
-
+// The look is the TS-01 site's: e-ink paper, signal red, Tiro Tamil for headlines,
+// Geist for text, Doto (dot matrix) for the product name. Everything is self-hosted.
 const BASE = `
-  :root { --paper:#e9e7e1; --ink:#161616; --dim:#5f5e5a; --edge:#c8102e; }
+  @font-face { font-family:"Geist"; src:url("/fonts/Geist-Variable.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
+  @font-face { font-family:"Geist Mono"; src:url("/fonts/GeistMono-Variable.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
+  @font-face { font-family:"Doto"; src:url("/fonts/Doto-Variable-latin.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
+  @font-face { font-family:"Tiro Tamil"; src:url("/fonts/TiroTamil-latin.woff2") format("woff2"); font-display:swap; }
+  :root { color-scheme:light dark; --bg:light-dark(#efede6,#0c0c0d); --panel:light-dark(#f8f7f2,#141416); --fg:light-dark(#111112,#ecebe6); --mut:light-dark(#57575c,#a3a3a9);
+    --line:light-dark(#d0ccc0,#2c2c30); --dots:light-dark(#11111210,#ffffff0c); --link:light-dark(#a21f16,#fc867e); --red:#c8291e; --sig:light-dark(#c8291e,#f6574c); --ph1:light-dark(#fbfaf6,#26262a); --ph2:light-dark(#e4e1d8,#111113);
+    --text:"Geist", ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; --serif:"Tiro Tamil", Georgia, serif; --dot:"Doto", ui-monospace, monospace; --mono:"Geist Mono", ui-monospace, Menlo, monospace;
+    --paper:#e9e7e1; --ink:#161616; --dim:#5f5e5a; }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  body { margin:0; font-family:var(--text); }
   .google { display:inline-flex; align-items:center; justify-content:center; gap:12px; min-height:48px; padding:12px 16px; border:1px solid #747775; border-radius:4px;
-    background:#fff; color:#1f1f1f; font:500 17px/24px "Google Sans", Roboto, ui-sans-serif, -apple-system, Arial, sans-serif; text-decoration:none; cursor:pointer; }
+    background:#fff; color:#1f1f1f; font:500 17px/24px "Google Sans", Roboto, var(--text); text-decoration:none; cursor:pointer; }
   .google:hover { background:#f7f8f8; } .google img { width:24px; height:24px; flex:none; }`;
 
-// Colours, wording and logo follow Google's branding rules for this button.
-const googleLabel = (text) => `<img src="${GOOGLE_G}" alt="">${text}`;
+// Google's branding rules for this button: their own G, in colour, on white, never redrawn.
+// It is cropped from signin-assets.zip, https://developers.google.com/identity/branding-guidelines
+const googleLabel = (text) => `<img src="/img/google-g.png" width="24" height="24" alt="">${text}`;
+
+// The same header as ts01.codesavory.dev: product left, studio right.
+const HEADER = `<header class="nav"><a class="mark" href="https://ts01.codesavory.dev/"><b>TS-01</b><span>AI Deck</span></a>
+<a class="by" href="https://thirdstop.codesavory.dev/">By <svg width="14" height="14" viewBox="0 0 32 32" aria-hidden="true"><polygon points="16,3 27,9.5 27,22.5 16,29 5,22.5 5,9.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><polygon points="16,3 27,9.5 22,12.5 16,9 10,12.5 5,9.5" fill="#c8291e"/></svg> Thirdstop</a></header>`;
 
 export const requestPage = (nonce) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>Approve or deny · TS-01</title>
 <style>${BASE}
   body { min-height:100vh; display:grid; place-items:center; background:#2b2b2b; padding:12px; }
   main { width:min(860px, 100%); }
   .deck { display:flex; background:#1b1b1b; padding:22px 0 22px 22px; border-radius:18px; box-shadow:0 20px 60px #0008; }
   .screen { flex:1; min-width:0; min-height:440px; overflow-wrap:anywhere; background:var(--paper); color:var(--ink); padding:34px 40px; display:flex; flex-direction:column; }
-  .edge { flex:none; width:56px; margin-left:18px; background:var(--edge); border-radius:0 18px 18px 0; border:0; cursor:pointer; color:#fff; writing-mode:vertical-rl; font-weight:700; letter-spacing:.2em; font-size:13px; }
+  .edge { flex:none; width:56px; margin-left:18px; background:var(--red); border-radius:0 18px 18px 0; border:0; cursor:pointer; color:#fff; writing-mode:vertical-rl; font-weight:700; letter-spacing:.2em; font-size:13px; }
   .edge:disabled { background:#5a1a22; cursor:default; color:#fff9; }
   button:focus-visible { outline:3px solid #4c9dff; outline-offset:3px; }
   .top { font-size:15px; color:var(--dim); text-transform:uppercase; letter-spacing:.12em; }
@@ -132,57 +145,75 @@ tick();
 timer = setInterval(tick, 3000);
 </script></body></html>`;
 
-const doc = (title, body) => `<!doctype html>
+const doc = (title, body, css = "") => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>${BASE}
-  body { background:var(--paper); color:var(--ink); line-height:1.55; font-size:17px; padding:40px 20px 80px; }
-  main { max-width:720px; margin:0 auto; } h1 { font-size:36px; line-height:1.15; margin:0 0 12px; } h2 { font-size:21px; margin:36px 0 8px; }
-  a { color:#a50d26; } code { background:#dbd8d0; padding:2px 6px; overflow-wrap:anywhere; } table { border-collapse:collapse; width:100%; }
-  button { font:inherit; padding:12px 20px; margin:16px 8px 0 0; border:2px solid var(--ink); background:none; color:var(--ink); cursor:pointer; }
-  td, th { text-align:left; vertical-align:top; padding:8px 12px 8px 0; border-bottom:1px solid #c9c6bd; }
-</style></head><body><main>${body}</main></body></html>`;
+  body { min-height:100vh; background:radial-gradient(circle, var(--dots) 1px, transparent 1.2px) 0 0 / 6px 6px, var(--bg); color:var(--fg); line-height:1.55; font-size:17px; }
+  main { max-width:760px; margin:0 auto; padding:28px 20px 80px; }
+  .nav { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:56px; padding:0 20px; background:var(--bg); border-bottom:1px solid var(--line); }
+  .nav a { display:inline-flex; align-items:center; gap:10px; min-height:44px; text-decoration:none; color:var(--mut); font:500 12px var(--mono); letter-spacing:.14em; text-transform:uppercase; }
+  .mark b { font:800 21px/1 var(--dot); letter-spacing:.02em; color:var(--fg); } .nav .by { gap:7px; }
+  h1 { font:400 clamp(36px, 6vw, 54px)/1.04 var(--serif); letter-spacing:-.01em; margin:44px 0 16px; text-wrap:balance; }
+  h2 { font:400 27px/1.15 var(--serif); margin:44px 0 10px; }
+  a { color:var(--link); } code { background:var(--panel); border:1px solid var(--line); padding:2px 6px; overflow-wrap:anywhere; } table { border-collapse:collapse; width:100%; }
+  td:first-child code { white-space:nowrap; }
+  td, th { text-align:left; vertical-align:top; padding:10px 14px 10px 0; border-bottom:1px solid var(--line); }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  a:focus-visible, button:focus-visible { outline:3px solid light-dark(#1a66d6,#7aa6f5); outline-offset:3px; }
+${css}</style></head><body>${body}</body></html>`;
+
+const plain = (title, body) => doc(title, `${HEADER}<main>${body}</main>`);
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export const messagePage = (text) => doc("TS-01 connector", `<h1>${escape(text)}</h1><p><a href="/">About the TS-01 connector</a></p>`);
+export const messagePage = (text) => plain("TS-01 connector", `<h1>${escape(text)}</h1><p><a href="/">About the TS-01 connector</a></p>`);
+
+const CONSENT_CSS = `
+  main { max-width:1120px; padding:clamp(28px, 7vh, 72px) 24px 64px; display:grid; grid-template-columns:minmax(0, 1.1fr) minmax(0, 1fr); gap:clamp(32px, 5vw, 64px); align-items:center; }
+  figure { margin:0; position:relative; aspect-ratio:4/3; display:grid; place-items:center; border:1px solid var(--line); border-radius:14px; background:radial-gradient(ellipse at 50% 55%, var(--ph1) 0%, var(--ph2) 80%); }
+  figure img { display:block; width:86%; height:auto; }
+  figcaption { position:absolute; right:14px; bottom:11px; font:500 11px var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--mut); }
+  .steps { display:flex; gap:8px 20px; flex-wrap:wrap; list-style:none; margin:0; padding:0; font-size:14px; color:var(--mut); }
+  .steps li { display:flex; align-items:center; gap:7px; } .steps li::before { content:""; width:9px; height:9px; background:var(--line); }
+  .steps .now { color:var(--fg); font-weight:600; } .steps .now::before { background:var(--fg); }
+  h1 { margin:18px 0 12px; } h1 span { font:800 .98em/1 var(--dot); letter-spacing:-.03em; white-space:nowrap; color:var(--sig); }
+  main p { margin:0; } main p + p { margin-top:10px; }
+  dl { margin:20px 0 24px; border-top:1px solid var(--line); } dl div { display:grid; grid-template-columns:74px minmax(0, 1fr); padding:10px 0; border-bottom:1px solid var(--line); } dt { font-weight:600; } dd { margin:0; }
+  .google { width:100%; margin:0 0 12px; } .small { font-size:15px; color:var(--mut); } .small strong { color:var(--fg); font-weight:600; }
+  .cancel { display:block; margin:10px 0 0; padding:0; border:0; background:none; min-height:44px; text-decoration:underline; text-underline-offset:3px; }
+  @media (max-width:860px) {
+    main { grid-template-columns:minmax(0, 1fr); padding:16px 20px 32px; gap:22px; } figure { aspect-ratio:auto; height:176px; } figure img { width:min(76%, 300px); }
+    .steps { gap:6px 12px; font-size:13px; } .steps li { gap:5px; } h1 { margin:14px 0 10px; } dl { margin:16px 0 20px; }
+  }
+`;
 
 // Everything here came from the app that asks, so all of it is escaped.
 export const consentPage = (d, handle) => doc("Connect to TS-01", `
-<style>
-  body { padding-top:clamp(20px, 7vh, 72px); }
-  main { max-width:520px; } .keep { white-space:nowrap; }
-  .steps { display:flex; gap:8px; list-style:none; margin:0 0 28px; padding:0; font-size:14px; line-height:1.35; color:var(--dim); }
-  .steps li { flex:1; border-top:3px solid #c9c6bd; padding-top:8px; } .steps .now { border-color:var(--ink); color:var(--ink); font-weight:600; }
-  .can { list-style:none; margin:22px 0; padding:0; } .can li { display:flex; gap:12px; padding:10px 0; border-bottom:1px solid #c9c6bd; }
-  .can svg { flex:none; width:20px; height:20px; margin-top:3px; fill:none; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
-  .box { background:#fff; border:1px solid #c9c6bd; border-radius:12px; padding:22px; } .box h2 { margin:0 0 4px; font-size:19px; } .box p { margin:0 0 16px; }
-  .box .google { width:100%; margin:0; } .box .small { margin:14px 0 0; } .small { font-size:15px; color:var(--dim); }
-  .cancel { display:block; margin:12px auto 0; border:0; min-height:44px; text-decoration:underline; }
-  button:focus-visible { outline:3px solid #1a66d6; outline-offset:3px; }
-  @media (max-width:400px) { h1 { font-size:30px; } .box { padding:18px; } }
-</style>
-<ol class="steps"><li class="now" aria-current="step">1. Review</li><li>2. Sign in at Google</li><li>3. Back to ${escape(d.clientName)}</li></ol>
-<h1>Connect ${escape(d.clientName)} to <span class="keep">TS-01?</span></h1>
+${HEADER}
+<main>
+<figure><img src="/img/ts01.webp" width="1104" height="533" alt="TS-01, a thin aluminium desk device. Its e-ink screen asks: approve, run tests?"><figcaption>Render</figcaption></figure>
+<section>
+<ol class="steps"><li class="now" aria-current="step">Review</li><li>Sign in at Google</li><li>Back to ${escape(d.clientName)}</li></ol>
+<h1>Connect ${escape(d.clientName)} to <span>TS-01?</span></h1>
 <p>${d.clientDomain && d.clientDomain === d.redirectHost
     ? `This app is published by <strong>${escape(d.clientDomain)}</strong>, and access goes there.`
     : `${d.clientDomain ? `This app is published by <strong>${escape(d.clientDomain)}</strong>.` : "This app's name is not verified."} Access goes to <strong>${escape(d.redirectHost)}</strong>.`}</p>
 ${d.redirectIsLoopback ? "<p><strong>That is an app on this computer.</strong> Continue only if you just started connecting from it.</p>" : ""}
-<ul class="can">
-<li><svg viewBox="0 0 20 20" stroke="#1b7f3b" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><strong>It can</strong> ask for your approval, read your answers and cancel its requests</span></li>
-<li><svg viewBox="0 0 20 20" stroke="#c8102e" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg><span><strong>It can't</strong> approve anything. Only you can, signed in on the approval page</span></li>
-</ul>
+<dl>
+<div><dt>It can</dt><dd>Ask for your approval, read your answers and cancel its requests</dd></div>
+<div><dt>It can't</dt><dd>Approve anything. Only you can, signed in on the approval page</dd></div>
+</dl>
 <form method="post"><input type="hidden" name="handle" value="${escape(handle)}">
-<div class="box">
-<h2>Google handles the sign-in</h2>
-<p>The next page is Google's own, at <strong>accounts.google.com</strong>. We never see your password.</p>
 <button name="decision" value="allow" class="google">${googleLabel("Sign in with Google")}</button>
-<p class="small">Google gives us an account number, not your name or email. <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
-</div>
-<button name="decision" value="deny" class="cancel">Cancel</button></form>`);
+<p class="small">Google handles the sign-in on its own page, <strong>accounts.google.com</strong>. We never see your password. We get an account number, not your name or email. <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
+<button name="decision" value="deny" class="cancel">Cancel</button></form>
+</section>
+</main>`, CONSENT_CSS);
 
-export const HOME = doc("TS-01 connector", `
+export const HOME = plain("TS-01 connector", `
 <h1>Claude asks before it acts</h1>
 <p>This connector gives Claude a way to ask you first. Claude makes a page that shows the exact action. You open it and press approve or deny. Claude reads your answer.</p>
 <p>It works in your browser. You sign in with Google, and you need no device. It previews the approval screen of TS-01, a desk device that Thirdstop is developing.</p>
@@ -212,7 +243,7 @@ export const HOME = doc("TS-01 connector", `
 <h2>Help</h2>
 <p><a href="mailto:support@codesavory.dev">support@codesavory.dev</a> · <a href="https://github.com/codesavory-dev/ts01-mcp">Source code</a> · <a href="/privacy">Privacy</a></p>`);
 
-export const PRIVACY = doc("Privacy · TS-01 connector", `
+export const PRIVACY = plain("Privacy · TS-01 connector", `
 <h1>Privacy</h1>
 <p>For the TS-01 connector at ts01-mcp.codesavory.dev, run by Thirdstop, a Codesavory studio. Last updated 23 December 2026.</p>
 <h2>What we store</h2>

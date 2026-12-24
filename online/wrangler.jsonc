@@ -2,6 +2,7 @@
   // Online TS-01 connector: MCP at /mcp, the user's approval page at /r/<id>.
   "name": "ts01-connector",
   "main": "src/worker.js",
+  "assets": { "directory": "./public" },
   "compatibility_date": "2026-09-01",
   // Needed to fetch app identity documents safely.
   "compatibility_flags": ["global_fetch_strictly_public"],
