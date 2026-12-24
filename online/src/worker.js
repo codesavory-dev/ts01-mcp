@@ -1,18 +1,21 @@
-// TS-01 online connector: a remote MCP server on Cloudflare Workers, no dependencies.
+// TS-01 online connector: a remote MCP server on Cloudflare Workers.
 //
-//   POST /mcp        MCP streamable HTTP, stateless, no sign-in
+//   POST /mcp        MCP streamable HTTP, stateless, needs a token from sign-in
+//   GET  /authorize  Claude connects: consent, then Google (signin.js)
 //   GET  /r/<id>     the page where the user approves or denies
-//   *    /api/r/<id> what that page calls; needs the secret key from the link
+//   *    /api/r/<id> what that page calls; needs the user's own session cookie
 //
-// Every request lives in its own Durable Object, named by a random id, so there
-// is no list that could show one person's requests to another. The link's key
-// sits after the # in the URL, which browsers never send in the page request.
-// No tool can approve anything: only the page can.
+// Every request lives in its own Durable Object, named by a random id, and
+// belongs to the Google account that Claude is connected with. Only that account
+// can see it, answer it or read the answer. No tool can approve: only the page can.
 
 import { DurableObject } from "cloudflare:workers";
+import { OAuthProvider, insufficientScope } from "@cloudflare/workers-oauth-provider";
 import { HOME, PRIVACY, requestPage } from "./pages.js";
+import { SCOPE, sessionUser, signIn } from "./signin.js";
+import { UUID, json, page } from "./util.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const KINDS = ["email", "message", "purchase", "booking", "code", "other"];
 const DEFAULT_TTL_S = 900;
@@ -20,16 +23,17 @@ const MAX_TTL_S = 86400;
 const MAX_WAIT_S = 25;
 const KEEP_AFTER_MS = 60 * 60 * 1000; // status only; the text goes at once
 const MAX_BODY = 16384;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export class ApprovalRequest extends DurableObject {
   waiters = new Set();
 
-  async create(item, key) {
-    await this.ctx.storage.put({ item, key });
+  async create(item, owner) {
+    await this.ctx.storage.put({ item, owner });
     await this.ctx.storage.setAlarm(Date.parse(item.expires_at));
     return item;
   }
+
+  isOwner = async (user) => Boolean(user) && user === (await this.ctx.storage.get("owner"));
 
   // The request as it stands now. A late alarm must not leave a stale "pending".
   async read() {
@@ -42,13 +46,13 @@ export class ApprovalRequest extends DurableObject {
   async settle({ id, created_at, expires_at }, status) {
     const item = { id, status, created_at, expires_at, decided_at: new Date().toISOString() };
     await this.ctx.storage.put("item", item);
-    await this.ctx.storage.delete("key");
     await this.ctx.storage.setAlarm(Date.now() + KEEP_AFTER_MS);
     for (const wake of [...this.waiters]) wake();
     return item;
   }
 
-  async wait(seconds) {
+  async wait(owner, seconds) {
+    if (!(await this.isOwner(owner))) return undefined;
     const item = await this.read();
     if (item?.status !== "pending" || !seconds) return item;
     await new Promise((resolve) => {
@@ -63,21 +67,22 @@ export class ApprovalRequest extends DurableObject {
     return this.read();
   }
 
-  async cancel() {
+  async cancel(owner) {
+    if (!(await this.isOwner(owner))) return undefined;
     const item = await this.read();
     return item?.status === "pending" ? this.settle(item, "cancelled") : item;
   }
 
-  // Page side. A decided request has no key any more, so it only shows its status.
-  async open(key) {
+  // Page side.
+  async open(user) {
     const item = await this.read();
     if (!item) return { code: 404 };
-    if (item.status !== "pending") return { code: 200, item: { status: item.status } };
-    return sameText(key, await this.ctx.storage.get("key")) ? { code: 200, item } : { code: 403 };
+    if (!(await this.isOwner(user))) return { code: 403 };
+    return { code: 200, item: item.status === "pending" ? item : { status: item.status } };
   }
 
-  async decide(key, approve) {
-    const seen = await this.open(key);
+  async decide(user, approve) {
+    const seen = await this.open(user);
     if (seen.item?.status !== "pending") return seen;
     const { status } = await this.settle(seen.item, approve ? "approved" : "denied");
     return { code: 200, item: { status } };
@@ -90,14 +95,7 @@ export class ApprovalRequest extends DurableObject {
   }
 }
 
-function sameText(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const newNonce = () => crypto.randomUUID().replaceAll("-", "");
 const stub = (env, id) => env.REQUESTS.get(env.REQUESTS.idFromName(id));
 
 const idArg = { type: "string", minLength: 36, maxLength: 36, description: "Id returned by request_approval" };
@@ -108,7 +106,7 @@ const TOOLS = [
     title: "Ask for approval",
     description:
       "Creates a page that shows the user one action and lets them approve or deny it. Runs nothing itself. " +
-      "Returns an id with status pending, and approval_url, the private page the user opens to decide. " +
+      "Returns an id with status pending, and approval_url, the page the user opens to decide, signed in with the same Google account. " +
       "One approval covers exactly the action shown.",
     inputSchema: {
       type: "object",
@@ -125,9 +123,8 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { title: "Ask for approval", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    async run(a, env, origin) {
+    async run(a, env, user) {
       const id = crypto.randomUUID();
-      const key = newKey();
       const now = Date.now();
       const item = {
         id,
@@ -141,8 +138,8 @@ const TOOLS = [
         created_at: new Date(now).toISOString(),
         expires_at: new Date(now + (a.expires_in_s ?? DEFAULT_TTL_S) * 1000).toISOString(),
       };
-      await stub(env, id).create(item, key);
-      return { ...agentView(item), approval_url: `${origin}/r/${id}#${key}` };
+      await stub(env, id).create(item, user);
+      return { ...agentView(item), approval_url: `${env.ORIGIN}/r/${id}` };
     },
   },
   {
@@ -161,7 +158,7 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { title: "Check the decision", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    run: async (a, env) => found(a.id, () => stub(env, a.id).wait(a.wait_s ?? 0)),
+    run: async (a, env, user) => found(a.id, () => stub(env, a.id).wait(user, a.wait_s ?? 0)),
   },
   {
     name: "cancel_request",
@@ -169,7 +166,7 @@ const TOOLS = [
     description: "Withdraws a pending request and deletes its text. Has no effect once the user has decided.",
     inputSchema: { type: "object", properties: { id: idArg }, required: ["id"], additionalProperties: false },
     annotations: { title: "Cancel a request", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    run: async (a, env) => found(a.id, () => stub(env, a.id).cancel()),
+    run: async (a, env, user) => found(a.id, () => stub(env, a.id).cancel(user)),
   },
 ];
 
@@ -203,12 +200,12 @@ function check(schema, args) {
   }
 }
 
-async function callTool({ name, arguments: args = {} }, env, origin) {
+async function callTool({ name, arguments: args = {} }, env, user) {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw Object.assign(new Error(`unknown tool ${name}`), { code: -32602 });
   try {
     check(tool.inputSchema, args);
-    const result = await tool.run(args, env, origin);
+    const result = await tool.run(args, env, user);
     return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
   } catch (e) {
     return { isError: true, content: [{ type: "text", text: e.message }] };
@@ -216,18 +213,16 @@ async function callTool({ name, arguments: args = {} }, env, origin) {
 }
 
 const METHODS = {
-  initialize: ({ protocolVersion }, env, origin) => ({
+  initialize: ({ protocolVersion }, env) => ({
     protocolVersion: PROTOCOLS.includes(protocolVersion) ? protocolVersion : PROTOCOLS[0],
     capabilities: { tools: {} },
-    serverInfo: { name: "thirdstop-ts01", title: "Thirdstop TS-01", version: VERSION, websiteUrl: `${origin}/` },
+    serverInfo: { name: "thirdstop-ts01", title: "Thirdstop TS-01", version: VERSION, websiteUrl: `${env.ORIGIN}/` },
   }),
   ping: () => ({}),
   "tools/list": () => ({ tools: TOOLS.map(({ run, ...tool }) => tool) }),
   "tools/call": callTool,
 };
 
-const json = (code, body, headers = {}) =>
-  new Response(JSON.stringify(body), { status: code, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 const rpcError = (code, id, rpc, message) => json(code, { jsonrpc: "2.0", id, error: { code: rpc, message } });
 
 async function readBody(request) {
@@ -236,7 +231,7 @@ async function readBody(request) {
   return JSON.parse(text);
 }
 
-async function mcp(request, env, origin) {
+async function mcp(request, env, user) {
   if (request.method !== "POST") return json(405, { error: "use POST" }, { allow: "POST" });
   let msg;
   try {
@@ -249,62 +244,80 @@ async function mcp(request, env, origin) {
   const method = Object.hasOwn(METHODS, msg.method) ? METHODS[msg.method] : undefined;
   if (!method) return rpcError(200, msg.id, -32601, `unknown method ${msg.method}`);
   try {
-    return json(200, { jsonrpc: "2.0", id: msg.id, result: await method(msg.params ?? {}, env, origin) });
+    return json(200, { jsonrpc: "2.0", id: msg.id, result: await method(msg.params ?? {}, env, user) });
   } catch (e) {
     return rpcError(200, msg.id, e.code ?? -32603, e.message);
   }
 }
 
-// The custom header forces a CORS preflight that is never granted, so other sites can't call this.
-async function pageApi(request, env, id, origin) {
-  const key = request.headers.get("x-ts01-key");
+// SameSite=Strict keeps the cookie off other sites' requests. The Origin check
+// and the custom header, which needs a CORS preflight we never grant, back it up.
+async function pageApi(request, env, id) {
   const from = request.headers.get("origin");
-  if (!key || (from && from !== origin)) return json(403, { error: "not allowed" });
+  if (!request.headers.has("x-ts01") || (from && from !== env.ORIGIN)) return json(403, { error: "not allowed" });
+  const user = await sessionUser(request, env);
+  if (!user) return json(401, { error: "sign in" });
   let out;
-  if (request.method === "GET") out = await stub(env, id).open(key);
+  if (request.method === "GET") out = await stub(env, id).open(user);
   else if (request.method === "POST") {
     const body = await readBody(request).catch(() => null);
     if (typeof body?.approve !== "boolean") return json(400, { error: "need {approve: true or false}" });
-    out = await stub(env, id).decide(key, body.approve);
+    out = await stub(env, id).decide(user, body.approve);
   } else return json(405, { error: "use GET or POST" });
-  return json(out.code, out.item ?? { error: out.code === 404 ? "not found" : "wrong link" });
+  return json(out.code, out.item ?? { error: out.code === 404 ? "not found" : "another account" });
 }
 
-function page(html, nonce = "") {
-  return new Response(html, {
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "referrer-policy": "no-referrer",
-      "x-content-type-options": "nosniff",
-      "content-security-policy":
-        `default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` +
-        (nonce && `; script-src 'nonce-${nonce}'`),
-      ...(nonce && { "x-robots-tag": "noindex, nofollow" }),
-    },
-  });
-}
-
-export default {
+// Everything except /mcp and the token endpoint, which the OAuth library answers.
+const site = {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.protocol === "http:" && !["127.0.0.1", "localhost"].includes(url.hostname)) {
-      url.protocol = "https:"; // never put a link's text on the wire unencrypted
-      return Response.redirect(url.href, 308);
-    }
-    const { pathname, origin } = url;
-    const { success } = await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "local" });
-    if (!success) return json(429, { error: "Too many requests. Try again in a minute." }, { "retry-after": "60" });
-    if (pathname === "/mcp") return mcp(request, env, origin);
+    const { pathname } = new URL(request.url);
     const api = pathname.match(/^\/api\/r\/([^/]+)$/)?.[1];
-    if (api) return UUID.test(api) ? pageApi(request, env, api, origin) : json(404, { error: "not found" });
+    if (api) return UUID.test(api) ? pageApi(request, env, api) : json(404, { error: "not found" });
+    const response = await signIn(request, env);
+    if (response) return response;
     if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "use GET" });
     if (pathname === "/") return page(HOME);
     if (pathname === "/privacy") return page(PRIVACY);
     if (UUID.test(pathname.match(/^\/r\/([^/]+)$/)?.[1] ?? "")) {
-      const nonce = newKey();
-      return page(requestPage(nonce), nonce);
+      const nonce = newNonce();
+      return page(requestPage(nonce), { nonce });
     }
     return json(404, { error: "not found" });
+  },
+};
+
+const signedInMcp = {
+  fetch(request, env, ctx) {
+    if (!ctx.auth.scope.includes(SCOPE)) return insufficientScope(ctx.auth, [SCOPE]);
+    return mcp(request, env, ctx.props.user);
+  },
+};
+
+let provider;
+const oauth = (env) =>
+  (provider ??= new OAuthProvider({
+    apiRoute: "/mcp",
+    apiHandler: signedInMcp,
+    defaultHandler: site,
+    authorizeEndpoint: "/authorize",
+    tokenEndpoint: "/oauth/token",
+    scopesSupported: [SCOPE],
+    requiredScopes: [SCOPE],
+    resourceMetadata: { resource: `${env.ORIGIN}/mcp`, authorization_servers: [env.ORIGIN], resource_name: "Thirdstop TS-01" },
+    // Apps identify themselves by a web address they control. Open registration
+    // stays off: it would let anyone write to our storage under any name.
+    clientIdMetadataDocumentEnabled: true,
+    // A token can ask and read answers, never approve, so 12 hours is enough care.
+    accessTokenTTL: 12 * 60 * 60,
+    onError: () => {}, // no logs
+  }));
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.origin !== env.ORIGIN) return Response.redirect(env.ORIGIN + url.pathname + url.search, 308);
+    const { success } = await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "local" });
+    if (!success) return json(429, { error: "Too many requests. Try again in a minute." }, { "retry-after": "60" });
+    return oauth(env).fetch(request, env, ctx);
   },
 };

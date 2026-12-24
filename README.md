@@ -44,7 +44,9 @@ The [`plugin/`](plugin) folder packages the same tools with a skill that tells C
 
 ## Online version
 
-[`online/`](online) is the same idea as a hosted connector: a Cloudflare Worker with no dependencies and no sign-in. Each request gets its own private approval link, and its text is deleted once it is decided. There is no `list_pending`, because without accounts there is no "your" list.
+[`online/`](online) is the same idea as a hosted connector: a Cloudflare Worker with Google sign-in. A request belongs to the Google account the agent is connected with. Only that account can see it or answer it, and its text is deleted once it is decided. There is no `list_pending` yet.
+
+OAuth 2.1 comes from Cloudflare's [workers-oauth-provider](https://github.com/cloudflare/workers-oauth-provider). Google is asked for `openid` only, so no name or email. Locally, a stand-in for Google runs with the tests, so you need no Google setup.
 
 ```bash
 npm run online        # http://127.0.0.1:8795
