@@ -5,8 +5,11 @@
 // passes untouched. A call that matches is held: the hook sends the exact
 // tool input to your TS-01 approval screen and waits. It prints "allow" only
 // when the answer is "approved" for the same hash it sent. Anything else
-// (denied, no answer in time, no pairing, server unreachable, a reply for a
-// different action) is a deny.
+// (denied, no answer in time, a pairing that was removed, server unreachable,
+// a reply for a different action) is a deny.
+//
+// The gate turns on when this computer is paired. With no pair key it stays
+// out of the way, so installing the plugin changes nothing until you pair.
 //
 // The hook builds the text you read. The agent does not get to describe its
 // own action. The pair key this computer holds can file a request and read
@@ -70,7 +73,7 @@ async function main() {
   if (!held) return; // not a risky call: say nothing, Claude Code carries on as usual
 
   const key = process.env.TS01_GATE_KEY || getKey();
-  if (!key) return deny(`"${held.why}" needs your approval, and this computer is not paired with a TS-01 screen yet. The action was not run. The user can pair it by running hooks/pair.mjs from the TS-01 plugin.`);
+  if (!key) return; // never paired: the gate is off, and Claude Code asks as it always does
 
   const full = callText(tool, input);
   const text = full.length > MAX_TEXT ? `${full.slice(0, MAX_TEXT)}\n… ${full.length - MAX_TEXT} more characters not shown` : full;

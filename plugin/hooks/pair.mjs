@@ -30,7 +30,7 @@ async function main(arg) {
   const key = getKey();
   if (arg === "--status") {
     const s = await status(key);
-    return say(s.paired ? `Paired as "${s.label}".` : key ? "A key is saved, but pairing was not confirmed. Run pair again." : "Not paired.");
+    return say(s.paired ? `Paired as "${s.label}".` : key ? "A key is saved, but pairing was not confirmed. Run pair again." : "Not paired. The gate is off until you pair.");
   }
   if (arg === "--remove") {
     if (key) await call("DELETE", "/hook/pair", { key });

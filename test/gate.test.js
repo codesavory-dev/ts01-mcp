@@ -213,13 +213,18 @@ test("hook: no answer in time is a deny", async (t) => {
   assert.ok(Date.now() - started < 6000);
 });
 
-test("hook: not paired, wrong key, service down and bad input are all a deny", async (t) => {
+test("hook: before pairing the gate is off and says nothing", async (t) => {
   const { url, seen } = await service(t, (r) => ({ status: "approved", hash: r.hash }));
-  const unpaired = await runHook(RM, { url, key: null });
-  assert.equal(unpaired.decision.permissionDecision, "deny");
-  assert.match(unpaired.decision.permissionDecisionReason, /not paired/);
+  const r = await runHook(RM, { url, key: null });
+  assert.deepEqual([r.code, r.out], [0, ""]);
   assert.deepEqual(seen.calls, []);
-  assert.equal((await runHook(RM, { url, key: "wrong" })).decision.permissionDecision, "deny");
+});
+
+test("hook: a removed pairing, a dead service and bad input are all a deny", async (t) => {
+  const { url } = await service(t, (r) => ({ status: "approved", hash: r.hash }));
+  const removed = await runHook(RM, { url, key: "a-key-the-service-no-longer-knows" });
+  assert.equal(removed.decision.permissionDecision, "deny");
+  assert.match(removed.decision.permissionDecisionReason, /answered 401/);
   assert.equal((await runHook(RM, { url: "http://127.0.0.1:9" })).decision.permissionDecision, "deny");
   assert.equal((await runHook("not json", { url })).decision.permissionDecision, "deny");
   assert.equal((await runHook({ tool_input: {} }, { url })).decision.permissionDecision, "deny");

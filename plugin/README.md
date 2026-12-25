@@ -60,7 +60,7 @@ Your own rules go in `~/.claude/ts01-gate.json`:
 
 `"mode": "strict"` holds every action that is not read-only.
 
-It fails closed: not paired, denied, no answer in 5 minutes, no network or a broken rules file all mean the action does not run. Until you pair, held actions are refused. To stop using the gate: `node <plugin folder>/hooks/pair.mjs --remove`, then disable the plugin.
+The gate is off until you pair, so installing the plugin changes nothing by itself. Check with `node <plugin folder>/hooks/pair.mjs --status`. Once paired it fails closed: denied, no answer in 5 minutes, no network, a pairing you removed on the inbox page, or a broken rules file all mean the action does not run. To stop using the gate: `node <plugin folder>/hooks/pair.mjs --remove`, then disable the plugin.
 
 What it can't do: rules match the text of a command, so a delete hidden inside a script passes unless you use strict mode. And it can't make you read before you press.
 
