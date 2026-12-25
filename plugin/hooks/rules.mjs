@@ -21,9 +21,15 @@ const FILE_TOOLS = "Write|Edit|MultiEdit|NotebookEdit";
 // A command starts the line or follows ; & | ( ` or $( .
 const CMD = "(?:^|[;&|(`]|\\$\\()\\s*(?:sudo\\s+)?(?:\\S+=\\S*\\s+)*";
 
+// A command built only from programs that read. Anything that could write or
+// start another program (a redirect, a substitution, an unknown word) is not.
+const READERS = /^(?:(?:cd|cat|head|tail|grep|ls|wc|diff|stat)(?:\s|$)|git\s+(?:diff|show|log|status|blame)(?:\s|$))/;
+const onlyReads = (tool, text) =>
+  tool === "Bash" && !/[>`(]|--output/.test(text) && text.split(/[;&|\n]+/).map((s) => s.trim()).filter(Boolean).every((s) => READERS.test(s));
+
 export const DEFAULTS = Object.freeze([
   // The gate's own switches.
-  { id: "gate-files", locked: true, tool: `Bash|${FILE_TOOLS}`, match: "ts01-gate|hooks/(?:pair|keychain)\\.mjs|\\.claude/settings[^/]*\\.json|hooks/gate\\.mjs|hooks/rules\\.mjs|hooks/hooks\\.json", why: "Changes the gate's own rules or Claude Code settings" },
+  { id: "gate-files", locked: true, tool: `Bash|${FILE_TOOLS}`, match: "ts01-gate|\\bpair\\.mjs|hooks/(?:keychain|gate|rules|scope)\\.mjs|\\.claude/settings[^/]*\\.json|hooks/hooks\\.json", unless: onlyReads, why: "Changes the gate's own rules or Claude Code settings" },
 
   // Deleting.
   { id: "rm", tool: "Bash", match: `${CMD}rm\\s+(?:\\S+\\s+)*?(?:-[a-zA-Z]*[rRf][a-zA-Z]*|--recursive|--force)(?:\\s|$)`, why: "Deletes files" },
@@ -68,7 +74,7 @@ function compile(rule) {
   return { ...rule, toolRe: tool, matchRe: match };
 }
 
-const hits = (rule, tool, text) => rule.toolRe.test(tool) && rule.matchRe.test(text);
+const hits = (rule, tool, text) => rule.toolRe.test(tool) && rule.matchRe.test(text) && !(rule.locked && rule.unless?.(tool, text));
 
 /**
  * Read the user's rules. A missing file means defaults. A file that cannot be

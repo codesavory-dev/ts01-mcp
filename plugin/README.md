@@ -39,9 +39,9 @@ No tool can approve a request.
 
 ## The gate
 
-The skill above asks Claude to check with you. The gate does not rely on Claude: a hook runs before every tool call and holds the risky ones until you approve them in your inbox.
+The skill above asks Claude to check with you. The gate does not rely on Claude: in the projects you choose, a hook holds the risky tool calls until you approve them in your inbox. It never touches your other projects.
 
-1. Pair this computer, in your own terminal: `node <plugin folder>/hooks/pair.mjs`. Open the link it prints, sign in with Google and press Pair.
+1. In your own terminal, go to the project's folder and run `node <plugin folder>/hooks/pair.mjs`. The first time, open the link it prints, sign in with Google and press Pair. To cover another project, run it again in that folder.
 2. Keep https://ts01-mcp.codesavory.dev/inbox open on your phone.
 3. Work as usual. A held action shows there with its exact command. Approve or deny.
 
@@ -60,9 +60,16 @@ Your own rules go in `~/.claude/ts01-gate.json`:
 
 `"mode": "strict"` holds every action that is not read-only.
 
-The gate is off until you pair, so installing the plugin changes nothing by itself. Check with `node <plugin folder>/hooks/pair.mjs --status`. Once paired it fails closed: denied, no answer in 5 minutes, no network, a pairing you removed on the inbox page, or a broken rules file all mean the action does not run. To stop using the gate: `node <plugin folder>/hooks/pair.mjs --remove`, then disable the plugin.
+| Command, in a project's folder | What it does |
+|---|---|
+| `pair.mjs` | Turns the gate on for this project |
+| `pair.mjs --off` | Turns it off for this project |
+| `pair.mjs --status` | Shows the pairing and the covered projects |
+| `pair.mjs --remove` | Unpairs the computer and forgets the projects |
 
-What it can't do: rules match the text of a command, so a delete hidden inside a script passes unless you use strict mode. And it can't make you read before you press.
+Installing the plugin changes nothing by itself, also when you install it for your whole account. A session is covered when it was started in a covered project or runs a command there, so changing directory does not leave the gate. In a covered project it fails closed: denied, no answer in 5 minutes, no network, a pairing you removed on the inbox page, or a broken rules file all mean the action does not run. To stop using the gate: `node <plugin folder>/hooks/pair.mjs --remove`, then disable the plugin.
+
+What it can't do: it doesn't watch sessions in other projects, so one of those could change the gate's files. Rules match the text of a command, so a delete hidden inside a script passes unless you use strict mode. And it can't make you read before you press.
 
 ## What it runs and where your data goes
 

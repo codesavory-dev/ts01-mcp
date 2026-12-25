@@ -1,7 +1,7 @@
 {
   "name": "thirdstop-ts01",
   "displayName": "Thirdstop TS-01",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Claude asks before it acts. A gate holds risky actions (deletes, force pushes, deploys) until you approve the exact command on your own screen. A preview of the Thirdstop TS-01 desk device.",
   "author": {
     "name": "Thirdstop",

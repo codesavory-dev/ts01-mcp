@@ -8,8 +8,9 @@
 // (denied, no answer in time, a pairing that was removed, server unreachable,
 // a reply for a different action) is a deny.
 //
-// The gate turns on when this computer is paired. With no pair key it stays
-// out of the way, so installing the plugin changes nothing until you pair.
+// It covers only the projects you turned it on for (scope.mjs), on a computer
+// you paired. Everywhere else it stays out of the way, also when the plugin is
+// installed for your whole account.
 //
 // The hook builds the text you read. The agent does not get to describe its
 // own action. The pair key this computer holds can file a request and read
@@ -20,6 +21,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { getKey } from "./keychain.mjs";
 import { callText, evaluate, loadConfig } from "./rules.mjs";
+import { covers, loadProjects } from "./scope.mjs";
 
 // The connector's workers.dev address. Programs cannot use ts01-mcp.codesavory.dev:
 // that domain's bot challenge only lets browsers through. Same worker, hook API only.
@@ -64,8 +66,11 @@ async function main() {
   try {
     event = JSON.parse(await readStdin());
   } catch {
-    return deny("could not read the tool call, so it was not run");
+    event = null;
   }
+  // The project the session was started in, and the folder this call runs in.
+  if (!covers(loadProjects(), [process.env.CLAUDE_PROJECT_DIR, event?.cwd])) return;
+  if (!event) return deny("could not read the tool call, so it was not run");
   const tool = String(event.tool_name ?? "");
   const input = event.tool_input ?? {};
   if (!tool) return deny("the tool call had no name, so it was not run");
@@ -96,7 +101,8 @@ async function main() {
         if (r.hash !== hash) return deny("the approval was for a different action, so this one was not run");
         return decide("allow", "Approved on your TS-01 screen");
       }
-      if (r.status !== "pending") return deny(`you answered "${r.status}" on your TS-01 screen. The action was not run.`);
+      if (r.status === "expired") return deny("nobody answered on your TS-01 screen in time. The action was not run.");
+      if (r.status !== "pending") return deny(`the request was ${r.status} on your TS-01 screen. The action was not run.`);
       await sleep(Math.max(0, Math.min(1000 - (Date.now() - asked), deadline - Date.now())));
     }
     return deny(`no answer in ${config.timeoutS} s, so the action was not run. Ask again when you are ready.`);

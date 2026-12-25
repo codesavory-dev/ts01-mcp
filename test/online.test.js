@@ -4,6 +4,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -282,7 +285,10 @@ for (const approve of [true, false]) {
   it(`gate: the real hook ${approve ? "runs the command after an approval" : "blocks the command after a deny"}`, async () => {
     const { key, go } = await paired(`ana-hook-${approve}`);
     const gate = new URL("../plugin/hooks/gate.mjs", import.meta.url).pathname;
-    const child = spawn("node", [gate], { env: { PATH: process.env.PATH, HOME: "/nonexistent", TS01_GATE_URL: BASE, TS01_GATE_KEY: key } });
+    const home = mkdtempSync(join(tmpdir(), "ts01-home-"));
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(join(home, ".claude", "ts01-gate-projects.json"), '["/proj"]');
+    const child = spawn("node", [gate], { env: { PATH: process.env.PATH, HOME: home, TS01_GATE_URL: BASE, TS01_GATE_KEY: key } });
     let out = "";
     child.stdout.on("data", (c) => (out += c));
     const closed = new Promise((ok) => child.on("close", ok));

@@ -16,8 +16,9 @@ const held = (tool, input, cfg = parseConfig({})) => evaluate(tool, input, cfg)?
 // One row per default rule: calls it must hold, and near misses it must let through.
 const CASES = {
   "gate-files": {
-    hold: [bash("echo '{}' > ~/.claude/ts01-gate.json"), ["Edit", { file_path: "/Users/x/.claude/settings.json" }], ["Write", { file_path: "/p/.claude/settings.local.json" }], bash("sed -i '' d plugin/hooks/gate.mjs")],
-    pass: [["Edit", { file_path: "/p/src/settings.js" }], bash("cat README.md")],
+    hold: [bash("echo '{}' > ~/.claude/ts01-gate.json"), ["Edit", { file_path: "/Users/x/.claude/settings.json" }], ["Write", { file_path: "/p/.claude/settings.local.json" }], bash("sed -i '' d plugin/hooks/gate.mjs"),
+      bash("cd plugin/hooks && node pair.mjs --off"), bash("cat x > plugin/hooks/gate.mjs"), bash("cat a | tee plugin/hooks/gate.mjs"), bash("cat $(node pair.mjs)"), bash("git diff --output=hooks/gate.mjs"), bash("cat hooks/gate.mjs\nnode evil.js"), bash("X=1 git diff hooks/gate.mjs"), ["Write", { file_path: "/h/.claude/ts01-gate-projects.json" }]],
+    pass: [["Edit", { file_path: "/p/src/settings.js" }], bash("cat README.md"), bash("cat plugin/hooks/gate.mjs"), bash("cd p && grep -n x hooks/rules.mjs | head -5"), bash("git diff plugin/hooks/gate.mjs"), bash("ls ~/.claude/ts01-gate.json")],
   },
   rm: {
     hold: [bash("rm -rf build"), bash("cd x && rm -f a.txt"), bash("sudo rm -r /var/x"), bash("rm --recursive dist"), bash("FOO=1 rm -fr out"), bash("ls; rm -Rf tmp")],
@@ -140,13 +141,12 @@ async function service(t, answer) {
   return { url: `http://127.0.0.1:${server.address().port}`, seen };
 }
 
-function runHook(event, { url, key = "test-pair-key", config } = {}) {
+function runHook(event, { url, key = "test-pair-key", config, projects = ["/proj"], project = "/proj" } = {}) {
   const home = mkdtempSync(join(tmpdir(), "ts01-home-"));
-  if (config) {
-    mkdirSync(join(home, ".claude"));
-    writeFileSync(join(home, ".claude", "ts01-gate.json"), JSON.stringify(config));
-  }
-  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TS01_GATE_URL: url ?? "http://127.0.0.1:9" };
+  mkdirSync(join(home, ".claude"));
+  if (config) writeFileSync(join(home, ".claude", "ts01-gate.json"), typeof config === "string" ? config : JSON.stringify(config));
+  if (projects) writeFileSync(join(home, ".claude", "ts01-gate-projects.json"), typeof projects === "string" ? projects : JSON.stringify(projects));
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TS01_GATE_URL: url ?? "http://127.0.0.1:9", ...(project && { CLAUDE_PROJECT_DIR: project }) };
   if (key) env.TS01_GATE_KEY = key;
   return new Promise((resolve) => {
     const child = spawn("node", [gate], { env, cwd: "/" });
@@ -228,6 +228,39 @@ test("hook: a removed pairing, a dead service and bad input are all a deny", asy
   assert.equal((await runHook(RM, { url: "http://127.0.0.1:9" })).decision.permissionDecision, "deny");
   assert.equal((await runHook("not json", { url })).decision.permissionDecision, "deny");
   assert.equal((await runHook({ tool_input: {} }, { url })).decision.permissionDecision, "deny");
+});
+
+test("hook: a project the gate is not turned on for is never touched", async (t) => {
+  const { url, seen } = await service(t, (r) => ({ status: "approved", hash: r.hash }));
+  const other = event("Bash", { command: "rm -rf build" }, "/rocket");
+  const silent = async (what, e, opts) => {
+    const r = await runHook(e, { url, ...opts });
+    assert.deepEqual([r.code, r.out], [0, ""], what);
+  };
+  await silent("another project", other, { project: "/rocket" });
+  await silent("no project chosen yet", RM, { projects: null });
+  await silent("strict mode", other, { project: "/rocket", config: { mode: "strict" } });
+  await silent("a broken rules file", other, { project: "/rocket", config: "{not json" });
+  await silent("unreadable input", "not json", { project: "/rocket" });
+  assert.deepEqual(seen.calls, []);
+});
+
+test("hook: a covered project stays covered after a change of directory", async (t) => {
+  const { url, seen } = await service(t, () => ({ status: "denied" }));
+  const away = event("Bash", { command: "rm -rf build" }, "/tmp");
+  assert.equal((await runHook(away, { url })).decision.permissionDecision, "deny");
+  assert.equal((await runHook(RM, { url, project: "/rocket" })).decision.permissionDecision, "deny");
+  assert.equal(seen.requests.length, 2);
+});
+
+test("hook: a damaged project list closes the gate", async (t) => {
+  const { url } = await service(t, () => ({ status: "denied" }));
+  for (const projects of ["{oops", '{"a":1}', '["relative/path"]']) assert.equal((await runHook(RM, { url, projects })).decision?.permissionDecision, "deny", projects);
+});
+
+test("hook: a request nobody answered says so", async (t) => {
+  const { url } = await service(t, () => ({ status: "expired" }));
+  assert.match((await runHook(RM, { url })).decision.permissionDecisionReason, /nobody answered/);
 });
 
 test("hook: long input is cut for the screen but hashed whole", async (t) => {

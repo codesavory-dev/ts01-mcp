@@ -249,7 +249,7 @@ export const HOME = plain("TS-01 connector", `
 <li>Requests expire after 15 minutes unless the agent asks for longer, up to 24 hours.</li>
 </ul>
 <h2>The gate for Claude Code</h2>
-<p>The tools above let an agent ask. The gate makes it wait. The <a href="https://github.com/codesavory-dev/ts01-mcp">TS-01 plugin</a> for Claude Code holds risky actions, such as deletes, force pushes and deploys, and shows the exact command in your <a href="/inbox">inbox</a>. The action runs only after you approve it there. You pair your computer once on the <a href="/pair">pair page</a>.</p>
+<p>The tools above let an agent ask. The gate makes it wait. The <a href="https://github.com/codesavory-dev/ts01-mcp">TS-01 plugin</a> for Claude Code holds risky actions, such as deletes, force pushes and deploys, and shows the exact command in your <a href="/inbox">inbox</a>. The action runs only after you approve it there. You pair your computer once on the <a href="/pair">pair page</a> and choose which projects the gate covers. It never touches the others.</p>
 <h2>Help</h2>
 <p><a href="mailto:support@codesavory.dev">support@codesavory.dev</a> · <a href="https://github.com/codesavory-dev/ts01-mcp">Source code</a> · <a href="/privacy">Privacy</a></p>`);
 
@@ -410,7 +410,7 @@ async function computers() {
     li.append(el("span", "", c.label + " · since " + new Date(c.created_at).toLocaleDateString()), b);
     return li;
   }));
-  if (!all.length) pcs.replaceChildren(el("li", "", "None yet. Run the pair command from the TS-01 plugin on your computer."));
+  if (!all.length) pcs.replaceChildren(el("li", "", "None yet. Run the pair command from the TS-01 plugin in the project you want covered."));
 }
 loop();
 computers();

@@ -44,7 +44,7 @@ The [`plugin/`](plugin) folder packages the same tools with a skill that tells C
 
 ## The gate (Claude Code)
 
-The MCP tools let an agent ask. The plugin's gate makes it wait: a `PreToolUse` hook holds risky tool calls (deletes, force pushes, deploys, dropped tables, sends and payments through connected tools), shows the exact input in your inbox at https://ts01-mcp.codesavory.dev/inbox, and lets the call run only after you approve that exact action there. It is off until you pair a computer. Once paired, denied, timed out or offline all mean the action does not run. Setup and rules are in [`plugin/README.md`](plugin/README.md#the-gate).
+The MCP tools let an agent ask. The plugin's gate makes it wait: a `PreToolUse` hook holds risky tool calls (deletes, force pushes, deploys, dropped tables, sends and payments through connected tools), shows the exact input in your inbox at https://ts01-mcp.codesavory.dev/inbox, and lets the call run only after you approve that exact action there. It covers only the projects you turn it on for and never touches the others. In a covered project, denied, timed out or offline all mean the action does not run. Setup and rules are in [`plugin/README.md`](plugin/README.md#the-gate).
 
 ## Online version
 
