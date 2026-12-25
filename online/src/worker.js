@@ -4,6 +4,8 @@
 //   GET  /authorize  Claude connects: consent, then Google (signin.js)
 //   GET  /r/<id>     the page where the user approves or denies
 //   *    /api/r/<id> what that page calls; needs the user's own session cookie
+//   *    /hook/...   the gate: a paired computer files held actions (hook.js)
+//   GET  /pair       the page where the user pairs a computer
 //
 // Every request lives in its own Durable Object, named by a random id, and
 // belongs to the Google account that Claude is connected with. Only that account
@@ -11,9 +13,10 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { OAuthProvider, insufficientScope } from "@cloudflare/workers-oauth-provider";
-import { HOME, PRIVACY, requestPage } from "./pages.js";
+import { confirmPairing, hookApi, inbox, leaveInbox } from "./hook.js";
+import { HOME, PRIVACY, pairPage, requestPage } from "./pages.js";
 import { SCOPE, sessionUser, signIn } from "./signin.js";
-import { UUID, json, page } from "./util.js";
+import { UUID, json, page, readBody } from "./util.js";
 
 const VERSION = "0.2.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -22,7 +25,6 @@ const DEFAULT_TTL_S = 900;
 const MAX_TTL_S = 86400;
 const MAX_WAIT_S = 25;
 const KEEP_AFTER_MS = 60 * 60 * 1000; // status only; the text goes at once
-const MAX_BODY = 16384;
 
 export class ApprovalRequest extends DurableObject {
   waiters = new Set();
@@ -43,8 +45,9 @@ export class ApprovalRequest extends DurableObject {
   }
 
   // Ends a request: keeps the status for an hour, drops everything the agent wrote.
-  async settle({ id, created_at, expires_at }, status) {
-    const item = { id, status, created_at, expires_at, decided_at: new Date().toISOString() };
+  // A gate request also keeps its hash, so the hook can tell which action was answered.
+  async settle({ id, created_at, expires_at, hash }, status) {
+    const item = { id, status, created_at, expires_at, decided_at: new Date().toISOString(), ...(hash && { hash }) };
     await this.ctx.storage.put("item", item);
     await this.ctx.storage.setAlarm(Date.now() + KEEP_AFTER_MS);
     for (const wake of [...this.waiters]) wake();
@@ -225,12 +228,6 @@ const METHODS = {
 
 const rpcError = (code, id, rpc, message) => json(code, { jsonrpc: "2.0", id, error: { code: rpc, message } });
 
-async function readBody(request) {
-  const text = await request.text();
-  if (text.length > MAX_BODY) throw new Error("body is too large");
-  return JSON.parse(text);
-}
-
 async function mcp(request, env, user) {
   if (request.method !== "POST") return json(405, { error: "use POST" }, { allow: "POST" });
   let msg;
@@ -252,19 +249,34 @@ async function mcp(request, env, user) {
 
 // SameSite=Strict keeps the cookie off other sites' requests. The Origin check
 // and the custom header, which needs a CORS preflight we never grant, back it up.
-async function pageApi(request, env, id) {
+async function pageUser(request, env) {
   const from = request.headers.get("origin");
-  if (!request.headers.has("x-ts01") || (from && from !== env.ORIGIN)) return json(403, { error: "not allowed" });
+  if (!request.headers.has("x-ts01") || (from && from !== env.ORIGIN)) return { refused: json(403, { error: "not allowed" }) };
   const user = await sessionUser(request, env);
-  if (!user) return json(401, { error: "sign in" });
+  return user ? { user } : { refused: json(401, { error: "sign in" }) };
+}
+
+async function pageApi(request, env, id) {
+  const { user, refused } = await pageUser(request, env);
+  if (refused) return refused;
   let out;
   if (request.method === "GET") out = await stub(env, id).open(user);
   else if (request.method === "POST") {
     const body = await readBody(request).catch(() => null);
     if (typeof body?.approve !== "boolean") return json(400, { error: "need {approve: true or false}" });
     out = await stub(env, id).decide(user, body.approve);
+    if (out.code === 200) await leaveInbox(env, user, id);
   } else return json(405, { error: "use GET or POST" });
   return json(out.code, out.item ?? { error: out.code === 404 ? "not found" : "another account" });
+}
+
+// The /pair page confirms a pairing code for the signed-in account.
+async function pairApi(request, env) {
+  const { user, refused } = await pageUser(request, env);
+  if (refused) return refused;
+  if (request.method !== "POST") return json(405, { error: "use POST" });
+  const body = await readBody(request).catch(() => null);
+  return confirmPairing(env, user, body?.code);
 }
 
 // Everything except /mcp and the token endpoint, which the OAuth library answers.
@@ -273,11 +285,21 @@ const site = {
     const { pathname } = new URL(request.url);
     const api = pathname.match(/^\/api\/r\/([^/]+)$/)?.[1];
     if (api) return UUID.test(api) ? pageApi(request, env, api) : json(404, { error: "not found" });
+    if (pathname.startsWith("/hook/")) return hookApi(request, env, stub);
+    if (pathname === "/api/pair") return pairApi(request, env);
+    if (pathname === "/api/inbox") {
+      const { user, refused } = await pageUser(request, env);
+      return refused ?? (request.method === "GET" ? inbox(env, user) : json(405, { error: "use GET" }));
+    }
     const response = await signIn(request, env);
     if (response) return response;
     if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "use GET" });
     if (pathname === "/") return page(HOME);
     if (pathname === "/privacy") return page(PRIVACY);
+    if (pathname === "/pair") {
+      const nonce = newNonce();
+      return page(pairPage(nonce), { nonce });
+    }
     if (UUID.test(pathname.match(/^\/r\/([^/]+)$/)?.[1] ?? "")) {
       const nonce = newNonce();
       return page(requestPage(nonce), { nonce });

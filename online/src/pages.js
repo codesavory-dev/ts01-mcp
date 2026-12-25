@@ -277,3 +277,45 @@ export const PRIVACY = plain("Privacy · TS-01 connector", `
 <h2>Contact</h2>
 <p>Questions or a deletion request: <a href="mailto:support@codesavory.dev">support@codesavory.dev</a></p>
 <p><a href="/">Back to the connector</a></p>`);
+
+// Pairing a computer with the signed-in account. The code comes from the pair
+// command on that computer; everything shown is set as text, never as HTML.
+export const pairPage = (nonce) => plain("Pair a computer · TS-01", `
+<h1>Pair this computer?</h1>
+<p>A paired computer can send you actions to approve. It can never approve one. Only do this if you just ran the pair command yourself.</p>
+<p><label for="code">Code from your terminal</label><br>
+<input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" style="font:600 22px ui-monospace,monospace; letter-spacing:.12em; padding:10px 12px; width:11em; margin:8px 0 14px"></p>
+<p><button id="go" type="button" style="min-height:44px; padding:0 22px; font-weight:600">Pair</button></p>
+<p id="say" role="status"></p>
+<script nonce="${nonce}">
+const input = document.getElementById("code"), go = document.getElementById("go"), say = document.getElementById("say");
+const clean = (t) => t.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+const kept = clean(location.hash.slice(1)) || sessionStorage.getItem("ts01-pair") || "";
+if (location.hash) history.replaceState(null, "", location.pathname);
+if (kept) input.value = kept.slice(0, 4) + "-" + kept.slice(4);
+go.onclick = async () => {
+  const code = clean(input.value);
+  if (code.length !== 8) return void (say.textContent = "The code has 8 letters and numbers.");
+  sessionStorage.setItem("ts01-pair", code);
+  go.disabled = true;
+  try {
+    const r = await fetch("/api/pair", { method: "POST", headers: { "x-ts01": "1", "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) {
+      say.textContent = "Sign in first, then press Pair again. ";
+      const a = document.createElement("a");
+      a.href = "/login?to=pair";
+      a.textContent = "Sign in with Google";
+      say.append(a);
+    } else if (r.ok) {
+      sessionStorage.removeItem("ts01-pair");
+      say.textContent = "Paired: " + data.label + ". You can close this page.";
+      input.disabled = true;
+      return;
+    } else say.textContent = data.error || "That didn't work. Try again.";
+  } catch {
+    say.textContent = "No connection. Try again.";
+  }
+  go.disabled = false;
+};
+</script>`);

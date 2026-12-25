@@ -137,10 +137,11 @@ async function authorize(request, env) {
   return redirect(await googleUrl(env, { state, ...data }), headers);
 }
 
-// The user opens an approval page without a session.
+// The user opens an approval page, or the pairing page, without a session.
 async function login(request, env) {
-  const id = new URL(request.url).searchParams.get("r") ?? "";
-  if (!UUID.test(id)) return page(messagePage("That link is incomplete."), { status: 400 });
+  const q = new URL(request.url).searchParams;
+  const id = q.get("to") === "pair" ? "pair" : (q.get("r") ?? "");
+  if (id !== "pair" && !UUID.test(id)) return page(messagePage("That link is incomplete."), { status: 400 });
   const data = { state: `page.${random()}`, nonce: random(), verifier: random(), id };
   return redirect(await googleUrl(env, data), new Headers({ "set-cookie": await setCookie(env, LOGIN, data, LOGIN_S, "Lax") }));
 }
@@ -153,7 +154,7 @@ async function callback(request, env) {
     if (!data || data.state !== params.get("state")) throw new SignInError("This sign-in expired. Open the link again.");
     const headers = new Headers({ "set-cookie": `${LOGIN}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax` });
     if (code) headers.append("set-cookie", await sessionCookie(env, await googleUser(env, code, data)));
-    return redirect(`${env.ORIGIN}/r/${data.id}`, headers);
+    return redirect(data.id === "pair" ? `${env.ORIGIN}/pair` : `${env.ORIGIN}/r/${data.id}`, headers);
   }
   const { request: asked, data, headers } = await env.OAUTH_PROVIDER.finishUpstream(request);
   if (!code) return redirect(authorizationErrorRedirect(asked, "access_denied"), headers);

@@ -18,3 +18,11 @@ export function page(html, { status = 200, nonce = "", form = false, headers = n
   if (nonce || form || status !== 200) headers.set("x-robots-tag", "noindex, nofollow");
   return new Response(html, { status, headers });
 }
+
+const MAX_BODY = 16384;
+
+export async function readBody(request) {
+  const text = await request.text();
+  if (text.length > MAX_BODY) throw new Error("body is too large");
+  return JSON.parse(text);
+}

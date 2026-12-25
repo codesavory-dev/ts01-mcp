@@ -23,7 +23,7 @@ const CMD = "(?:^|[;&|(`]|\\$\\()\\s*(?:sudo\\s+)?(?:\\S+=\\S*\\s+)*";
 
 export const DEFAULTS = Object.freeze([
   // The gate's own switches.
-  { id: "gate-files", locked: true, tool: `Bash|${FILE_TOOLS}`, match: "ts01-gate\\.json|\\.claude/settings[^/]*\\.json|hooks/gate\\.mjs|hooks/rules\\.mjs|hooks/hooks\\.json", why: "Changes the gate's own rules or Claude Code settings" },
+  { id: "gate-files", locked: true, tool: `Bash|${FILE_TOOLS}`, match: "ts01-gate|hooks/(?:pair|keychain)\\.mjs|\\.claude/settings[^/]*\\.json|hooks/gate\\.mjs|hooks/rules\\.mjs|hooks/hooks\\.json", why: "Changes the gate's own rules or Claude Code settings" },
 
   // Deleting.
   { id: "rm", tool: "Bash", match: `${CMD}rm\\s+(?:\\S+\\s+)*?(?:-[a-zA-Z]*[rRf][a-zA-Z]*|--recursive|--force)(?:\\s|$)`, why: "Deletes files" },

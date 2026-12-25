@@ -183,3 +183,121 @@ it("pages carry safety headers and can't be framed", async () => {
     assert.match(res.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   }
 });
+
+// ---- the gate: pairing, the hook's API, and the real hook ---------------------
+
+const { createHash, randomBytes } = await import("node:crypto");
+const { spawn } = await import("node:child_process");
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+const HASH = sha("an action");
+const hook = (method, path, key, body) =>
+  fetch(BASE + path, { method, headers: { "content-type": "application/json", ...(key && { authorization: `Bearer ${key}` }) }, body: body && JSON.stringify(body) });
+const asPage = (go, path, body) =>
+  go(BASE + path, { method: body ? "POST" : "GET", headers: { "x-ts01": "1", "content-type": "application/json" }, body: body && JSON.stringify(body) });
+
+async function signedIn(sub) {
+  const go = browser();
+  const done = await go(back(goes(await go(`${BASE}/login?to=pair`)), sub));
+  assert.equal(goes(done), `${BASE}/pair`);
+  return go;
+}
+async function paired(sub, label = "test-mac") {
+  const key = randomBytes(32).toString("base64url");
+  const started = await (await hook("POST", "/hook/pair", null, { key_hash: sha(key), label })).json();
+  const go = await signedIn(sub);
+  assert.equal((await asPage(go, "/api/pair", { code: started.code })).status, 200);
+  return { key, go, started };
+}
+const action = (over = {}) => ({ tool: "Bash", text: "rm -rf build", why: "Deletes files", hash: HASH, cwd: "/proj", ttl_s: 60, ...over });
+
+it("gate: a computer is paired only by the signed-in account, with a code that works once", async () => {
+  const key = randomBytes(32).toString("base64url");
+  const res = await hook("POST", "/hook/pair", null, { key_hash: sha(key), label: "Ana's Mac" });
+  const started = await res.json();
+  assert.match(started.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal(started.url, `${BASE}/pair#${started.code}`);
+  assert.deepEqual(await (await hook("GET", "/hook/pair", key)).json(), { paired: false, label: null });
+  assert.equal((await hook("POST", "/hook/request", key, action())).status, 401);
+
+  const body = { code: started.code };
+  assert.equal((await asPage(browser(), "/api/pair", body)).status, 401); // no session
+  const go = await signedIn("ana-pair");
+  assert.equal((await go(`${BASE}/api/pair`, { method: "POST", body: JSON.stringify(body) })).status, 403); // not from our page
+  assert.equal((await asPage(go, "/api/pair", { code: "AAAA-AAAA" })).status, 404);
+  assert.deepEqual(await (await asPage(go, "/api/pair", { code: started.code.toLowerCase().replace("-", " ") })).json(), { paired: true, label: "Ana's Mac" });
+  assert.equal((await asPage(go, "/api/pair", body)).status, 404); // used
+  assert.deepEqual(await (await hook("GET", "/hook/pair", key)).json(), { paired: true, label: "Ana's Mac" });
+  assert.equal((await hook("POST", "/hook/pair", null, { key_hash: sha(key) })).status, 409);
+
+  assert.equal((await hook("DELETE", "/hook/pair", key)).status, 200);
+  assert.equal((await hook("POST", "/hook/request", key, action())).status, 401);
+  const html = await (await fetch(`${BASE}/pair`)).text();
+  assert.match(html, /Pair this computer\?/);
+});
+
+it("gate: a held action shows its exact text, and the answer carries its hash", async () => {
+  const { key, go } = await paired("ana-gate");
+  const filed = await (await hook("POST", "/hook/request", key, action())).json();
+  assert.deepEqual(await (await hook("GET", `/hook/wait?id=${filed.id}&wait_s=0`, key)).json(), { id: filed.id, status: "pending", hash: HASH });
+  assert.deepEqual((await (await asPage(go, "/api/inbox")).json()).requests.map((r) => r.id), [filed.id]);
+  const seen = await (await press(go, filed.approval_url)).json();
+  assert.equal(seen.detail, "rm -rf build");
+  assert.equal(seen.title, "Deletes files");
+  assert.equal(seen.agent, "Bash on test-mac");
+  const started = Date.now();
+  const waiting = hook("GET", `/hook/wait?id=${filed.id}`, key).then((r) => r.json());
+  await new Promise((ok) => setTimeout(ok, 400));
+  assert.equal((await press(go, filed.approval_url, { approve: true })).status, 200);
+  assert.deepEqual(await waiting, { id: filed.id, status: "approved", hash: HASH });
+  assert.ok(Date.now() - started < 5000, "the wait ends with the press");
+  assert.deepEqual(await (await press(go, filed.approval_url)).json(), { status: "approved" }); // the text is gone
+  assert.deepEqual((await (await asPage(go, "/api/inbox")).json()).requests, []);
+});
+
+it("gate: a pair key can file and read, and nothing else", async () => {
+  const ana = await paired("ana-limits");
+  const ben = await paired("ben-limits", "ben-pc");
+  const filed = await (await hook("POST", "/hook/request", ana.key, action())).json();
+  const api = `/api/r/${filed.id}`;
+  // The key is not a session: it cannot press, with or without the page's header.
+  for (const headers of [{}, { "x-ts01": "1" }]) {
+    const res = await fetch(BASE + api, { method: "POST", headers: { authorization: `Bearer ${ana.key}`, "content-type": "application/json", ...headers }, body: '{"approve":true}' });
+    assert.ok([401, 403].includes(res.status));
+  }
+  for (const path of ["/hook/approve", "/hook/decide", `/hook/request/${filed.id}`]) assert.equal((await hook("POST", path, ana.key, { id: filed.id, approve: true })).status, 404);
+  // Another account: its key cannot read the answer, its browser cannot see or press.
+  assert.equal((await hook("GET", `/hook/wait?id=${filed.id}&wait_s=0`, ben.key)).status, 404);
+  assert.equal((await asPage(ben.go, api)).status, 403);
+  assert.equal((await asPage(ben.go, api, { approve: true })).status, 403);
+  assert.deepEqual((await (await asPage(ben.go, "/api/inbox")).json()).requests, []);
+  assert.equal((await hook("GET", `/hook/wait?id=${filed.id}&wait_s=0`, ana.key).then((r) => r.json())).status, "pending");
+  // Bad keys and bad input.
+  assert.equal((await hook("POST", "/hook/request", randomBytes(32).toString("base64url"), action())).status, 401);
+  assert.equal((await hook("POST", "/hook/request", null, action())).status, 401);
+  for (const bad of [{ hash: "abc" }, { text: "x".repeat(5000) }, { tool: "" }, { why: 5 }]) assert.equal((await hook("POST", "/hook/request", ana.key, action(bad))).status, 400, JSON.stringify(bad).slice(0, 40));
+  assert.equal((await hook("GET", "/hook/wait?id=nope", ana.key)).status, 404);
+});
+
+for (const approve of [true, false]) {
+  it(`gate: the real hook ${approve ? "runs the command after an approval" : "blocks the command after a deny"}`, async () => {
+    const { key, go } = await paired(`ana-hook-${approve}`);
+    const gate = new URL("../plugin/hooks/gate.mjs", import.meta.url).pathname;
+    const child = spawn("node", [gate], { env: { PATH: process.env.PATH, HOME: "/nonexistent", TS01_GATE_URL: BASE, TS01_GATE_KEY: key } });
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    const closed = new Promise((ok) => child.on("close", ok));
+    child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm -rf build" }, cwd: "/proj" }));
+    let requests = [];
+    for (let i = 0; i < 40 && !requests.length; i++) {
+      await new Promise((ok) => setTimeout(ok, 250));
+      ({ requests } = await (await asPage(go, "/api/inbox")).json());
+    }
+    assert.equal(requests.length, 1, "the held action reached the inbox");
+    const api = `/api/r/${requests[0].id}`;
+    assert.equal((await (await asPage(go, api)).json()).detail, "rm -rf build");
+    assert.equal(out, "", "the hook is still waiting");
+    assert.equal((await asPage(go, api, { approve })).status, 200);
+    await closed;
+    assert.equal(JSON.parse(out).hookSpecificOutput.permissionDecision, approve ? "allow" : "deny");
+  });
+}

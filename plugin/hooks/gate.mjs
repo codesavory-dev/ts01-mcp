@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { getKey } from "./keychain.mjs";
 import { callText, evaluate, loadConfig } from "./rules.mjs";
 
 const BASE = (process.env.TS01_GATE_URL || "https://ts01-mcp.codesavory.dev").replace(/\/+$/, "");
@@ -68,8 +69,8 @@ async function main() {
   const held = evaluate(tool, input, config);
   if (!held) return; // not a risky call: say nothing, Claude Code carries on as usual
 
-  const key = process.env.TS01_GATE_KEY;
-  if (!key) return deny(`"${held.why}" needs your approval, and this computer is not paired with a TS-01 screen yet. The action was not run.`);
+  const key = process.env.TS01_GATE_KEY || getKey();
+  if (!key) return deny(`"${held.why}" needs your approval, and this computer is not paired with a TS-01 screen yet. The action was not run. The user can pair it by running hooks/pair.mjs from the TS-01 plugin.`);
 
   const full = callText(tool, input);
   const text = full.length > MAX_TEXT ? `${full.slice(0, MAX_TEXT)}\n… ${full.length - MAX_TEXT} more characters not shown` : full;
