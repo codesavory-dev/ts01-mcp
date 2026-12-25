@@ -153,11 +153,11 @@ tick();
 timer = setInterval(tick, 3000);
 </script></body></html>`;
 
-const doc = (title, body, css = "") => `<!doctype html>
+const doc = (title, body, css = "", head = "") => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">${head}
 <style>${BASE}
   body { min-height:100vh; background:radial-gradient(circle, var(--dots) 1px, transparent 1.2px) 0 0 / 6px 6px, var(--bg); color:var(--fg); line-height:1.55; font-size:17px; }
   main { max-width:760px; margin:0 auto; padding:28px 20px 80px; }
@@ -173,7 +173,7 @@ const doc = (title, body, css = "") => `<!doctype html>
   a:focus-visible, button:focus-visible { outline:3px solid light-dark(#1a66d6,#7aa6f5); outline-offset:3px; }
 ${css}</style></head><body>${body}</body></html>`;
 
-const plain = (title, body) => doc(title, `${HEADER}<main>${body}</main>`);
+const plain = (title, body, head) => doc(title, `${HEADER}<main>${body}</main>`, "", head);
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -249,19 +249,20 @@ export const HOME = plain("TS-01 connector", `
 <li>Requests expire after 15 minutes unless the agent asks for longer, up to 24 hours.</li>
 </ul>
 <h2>The gate for Claude Code</h2>
-<p>The tools above let an agent ask. The gate makes it wait. The <a href="https://github.com/codesavory-dev/ts01-mcp">TS-01 plugin</a> for Claude Code holds risky actions, such as deletes, force pushes and deploys, and shows the exact command in your <a href="/inbox">inbox</a>. The action runs only after you approve it there. You pair your computer once on the <a href="/pair">pair page</a> and choose which projects the gate covers. It never touches the others.</p>
+<p>The tools above let an agent ask. The gate makes it wait. The <a href="https://github.com/codesavory-dev/ts01-mcp">TS-01 plugin</a> for Claude Code holds risky actions, such as deletes, force pushes and deploys, and shows the exact command in your <a href="/inbox">inbox</a>. The action runs only after you approve it there. Turn on alerts there and your phone tells you when something waits. You pair your computer once on the <a href="/pair">pair page</a> and choose which projects the gate covers. It never touches the others.</p>
 <h2>Help</h2>
 <p><a href="mailto:support@codesavory.dev">support@codesavory.dev</a> · <a href="https://github.com/codesavory-dev/ts01-mcp">Source code</a> · <a href="/privacy">Privacy</a></p>`);
 
 export const PRIVACY = plain("Privacy · TS-01 connector", `
 <h1>Privacy</h1>
-<p>For the TS-01 connector at ts01-mcp.codesavory.dev, run by Thirdstop, a Codesavory studio. Last updated 24 December 2026.</p>
+<p>For the TS-01 connector at ts01-mcp.codesavory.dev, run by Thirdstop, a Codesavory studio. Last updated 25 December 2026.</p>
 <h2>What we store</h2>
-<p>Three things:</p>
+<p>Four things:</p>
 <ul>
 <li>What the agent sends for one request: title, detail, type, amount, recipient and agent name. For the gate in Claude Code, that is the tool's name, its exact input such as the command, the folder it runs in, and a fingerprint (a hash) of those.</li>
 <li>If you pair a computer for the gate: a hash of the key that computer made, the computer's name, and the date. The key itself never leaves your computer.</li>
 <li>A scrambled form (a hash) of your Google account number, to tie requests to you. We ask Google for nothing else, so we don't get your name, email or contacts.</li>
+<li>If you turn on alerts: the address your browser gives us for sending them to that device.</li>
 </ul>
 <p></p>
 <h2>How long</h2>
@@ -271,13 +272,14 @@ export const PRIVACY = plain("Privacy · TS-01 connector", `
 <tr><td>The answer, its times, and a gate request's fingerprint</td><td>One hour after that</td></tr>
 <tr><td>The list of your requests that still wait</td><td>When each one is answered or expires</td></tr>
 <tr><td>A paired computer</td><td>When you remove it on the inbox page or unpair it on the computer</td></tr>
+<tr><td>A device's alert address</td><td>When you turn alerts off, or when we send an alert and the browser says the address is gone</td></tr>
 <tr><td>A count of computers that used the gate each week</td><td>After 8 weeks. It holds a short hash per computer, no text</td></tr>
 <tr><td>The connection between the app and your account</td><td>30 days after you connect, or when the app disconnects. Then you sign in again</td></tr>
 </table>
 <h2>How we use it</h2>
 <p>To show you the request and give the agent your answer. Nothing else. We don't sell it, use it for ads, or train AI on it.</p>
 <h2>Who else handles it</h2>
-<p>Google signs you in, so it knows you use this connector. It never sees your requests. Cloudflare hosts the connector. It processes requests for us, and sees technical data such as IP addresses, which we also use to block floods of requests. We keep no logs of request text. We share data with nobody else, unless the law requires it.</p>
+<p>Google signs you in, so it knows you use this connector. It never sees your requests. Cloudflare hosts the connector. It processes requests for us, and sees technical data such as IP addresses, which we also use to block floods of requests. We keep no logs of request text. If you turn on alerts, your browser's maker (Apple, Google, Mozilla or Microsoft) delivers them. An alert we send is empty: it tells them that something waits, never what. We share data with nobody else, unless the law requires it.</p>
 <h2>Cookies</h2>
 <p>Only the ones sign-in needs: one that keeps you signed in for 24 hours, and short ones while you sign in. We use no analytics or ads.</p>
 <h2>Contact</h2>
@@ -338,14 +340,16 @@ export const inboxPage = (nonce) => plain("Inbox · TS-01", `
   .row { display:flex; gap:10px; } .row button { flex:1; min-height:48px; border-radius:10px; border:1px solid var(--line); font-weight:700; font-size:17px; background:none; }
   .row .yes { background:var(--sig); border-color:var(--sig); color:#fff; }
   #pcs li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 0; border-bottom:1px solid var(--line); }
+  #alerts { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 22px; } #alerts:empty { display:none; } #alerts button { min-height:44px; padding:0 16px; border:1px solid var(--line); border-radius:10px; background:none; font-weight:600; font-size:16px; }
   #pcs { list-style:none; padding:0; margin:0; } #pcs button { min-height:36px; padding:0 12px; border:1px solid var(--line); border-radius:8px; background:none; }
 </style>
 <h1>Waiting for you</h1>
 <p id="say" role="status">Loading.</p>
 <div id="list"></div>
+<div id="alerts" role="status"></div>
 <h2>Paired computers</h2>
 <ul id="pcs"></ul>
-<p class="small">A paired computer can send actions here. It can never approve one. Keep this page open on your phone while your agent works.</p>
+<p class="small">A paired computer can send actions here. It can never approve one. Turn on alerts on your phone, or keep this page open there while your agent works.</p>
 <script nonce="${nonce}">
 const H = { "x-ts01": "1", "content-type": "application/json" };
 const list = document.getElementById("list"), say = document.getElementById("say"), pcs = document.getElementById("pcs");
@@ -412,6 +416,49 @@ async function computers() {
   }));
   if (!all.length) pcs.replaceChildren(el("li", "", "None yet. Run the pair command from the TS-01 plugin in the project you want covered."));
 }
+// Alerts on this device. The push is empty; /sw.js writes the words here.
+const box = document.getElementById("alerts");
+const button = (text, run) => { const b = el("button", "", text); b.onclick = async () => { b.disabled = true; try { await run(); } catch { show("That didn't work. Try again.", b); } b.disabled = false; }; return b; };
+const show = (text, ...more) => box.replaceChildren(el("span", "", text), ...more);
+const tell = async (what, address) => {
+  const r = await fetch("/api/alerts", { method: "POST", headers: H, body: JSON.stringify({ do: what, address }) });
+  if (r.status === 401) signIn();
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error);
+  return data;
+};
+async function alerts() {
+  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
+    return show("standalone" in navigator && !navigator.standalone
+      ? "To get alerts on iPhone or iPad: tap Share, then Add to Home Screen. Open TS-01 from there and turn on alerts."
+      : "This browser can't show alerts. Keep this page open instead.");
+  }
+  const r = await fetch("/api/alerts", { headers: H }).catch(() => null);
+  if (!r || !r.ok) return; // signed out: the page already asks to sign in
+  const { key } = await r.json();
+  const worker = await navigator.serviceWorker.register("/sw.js");
+  const blocked = () => show("Alerts are blocked for this site. Allow notifications in your browser or phone settings, then reload.");
+  const on = (sub, text) => show(text, button("Send a test", async () => {
+    const { result } = await tell("test", sub.endpoint);
+    if (result === "gone") { await sub.unsubscribe(); return off(); }
+    on(sub, result === "sent" ? "Test sent. It should arrive in a few seconds." : "The alert service didn't answer. Try again.");
+  }), button("Turn off", async () => { await tell("off", sub.endpoint); await sub.unsubscribe(); off(); }));
+  const off = () => show("Get an alert when an action waits.", button("Turn on alerts", async () => {
+    // Asked first, straight from the press: Safari refuses it any later.
+    if ((await Notification.requestPermission()) !== "granted") return blocked();
+    await navigator.serviceWorker.ready;
+    const sub = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await tell("on", sub.endpoint);
+    on(sub, "Alerts are on for this device.");
+  }));
+  if (Notification.permission === "denied") return blocked();
+  const sub = await worker.pushManager.getSubscription();
+  if (!sub) return off();
+  await tell("on", sub.endpoint); // the browser may have changed the address
+  on(sub, "Alerts are on for this device.");
+}
 loop();
 computers();
-</script>`);
+alerts().catch(() => {});
+</script>`, `
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/img/icon-180.png"><meta name="theme-color" content="#efede6" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)">`);

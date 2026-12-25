@@ -350,3 +350,86 @@ it("gate: the weekly count goes up by one computer, however many actions it file
   const text = JSON.stringify(await (await fetch(`${BASE}/stats.json`)).json());
   assert.match(text, /^\{"active_computers_by_week":\{("\d{4}-\d\d-\d\d":\d+,?)+\}\}$/); // numbers only
 });
+
+// ---- phone alerts -------------------------------------------------------------
+
+const { createPublicKey, verify } = await import("node:crypto");
+const { createServer } = await import("node:http");
+
+// Stands in for Apple's or Google's push service, and keeps what it was sent.
+async function pushService(status = 201) {
+  const got = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    got.push({ path: req.url, headers: req.headers, body });
+    res.writeHead(status).end();
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  server.unref();
+  return { got, address: (name) => `http://127.0.0.1:${server.address().port}/${name}`, origin: `http://127.0.0.1:${server.address().port}` };
+}
+const until = async (ready) => {
+  for (let i = 0; i < 40 && !ready(); i++) await new Promise((ok) => setTimeout(ok, 100));
+};
+
+it("alerts: a held action sends an empty, signed push to this account's devices only", async () => {
+  const ana = await paired("ana-alerts");
+  const ben = await signedIn("ben-alerts");
+  const service = await pushService();
+  const { key } = await (await asPage(ana.go, "/api/alerts")).json();
+  assert.equal((await asPage(ana.go, "/api/alerts", { do: "on", address: service.address("ana") })).status, 200);
+  assert.equal((await asPage(ben, "/api/alerts", { do: "on", address: service.address("ben") })).status, 200);
+  await hook("POST", "/hook/request", ana.key, action());
+  await until(() => service.got.length);
+  await new Promise((ok) => setTimeout(ok, 300));
+  assert.deepEqual(service.got.map((g) => g.path), ["/ana"]);
+  const [{ headers, body }] = service.got;
+  assert.equal(body, "", "nothing about the action leaves");
+  assert.ok(Number(headers.ttl) > 50 && Number(headers.ttl) <= 60, "the alert dies with the request");
+  assert.equal(headers.urgency, "high");
+  const [, jwt, k] = headers.authorization.match(/^vapid t=([^,]+), k=(.+)$/);
+  assert.equal(k, key);
+  const [head, claims, mac] = jwt.split(".");
+  const raw = Buffer.from(key, "base64url");
+  const pub = createPublicKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x: raw.subarray(1, 33).toString("base64url"), y: raw.subarray(33).toString("base64url") } });
+  assert.ok(verify("sha256", Buffer.from(`${head}.${claims}`), { key: pub, dsaEncoding: "ieee-p1363" }, Buffer.from(mac, "base64url")));
+  const said = JSON.parse(Buffer.from(claims, "base64url"));
+  assert.equal(said.aud, service.origin);
+  assert.ok(said.exp > Date.now() / 1000 && said.exp < Date.now() / 1000 + 86400);
+
+  await asPage(ana.go, "/api/alerts", { do: "off", address: service.address("ana") });
+  await hook("POST", "/hook/request", ana.key, action());
+  await new Promise((ok) => setTimeout(ok, 600));
+  assert.equal(service.got.length, 1, "off means off");
+});
+
+it("alerts: a device the push service has dropped is forgotten, and a dead service holds nothing up", async () => {
+  const { key, go } = await paired("ana-gone");
+  const service = await pushService(410);
+  const address = service.address("old");
+  await asPage(go, "/api/alerts", { do: "on", address });
+  await asPage(go, "/api/alerts", { do: "on", address: "http://127.0.0.1:9/dead" });
+  const filed = await hook("POST", "/hook/request", key, action());
+  assert.equal(filed.status, 200);
+  await until(() => service.got.length);
+  await new Promise((ok) => setTimeout(ok, 300));
+  await hook("POST", "/hook/request", key, action());
+  await new Promise((ok) => setTimeout(ok, 600));
+  assert.equal(service.got.length, 1);
+  assert.deepEqual(await (await asPage(go, "/api/alerts", { do: "test", address })).json(), { result: "gone" });
+});
+
+it("alerts: only a signed-in page may set them, and only for a real push service", async () => {
+  const { key, go } = await paired("ana-strict");
+  const good = "https://fcm.googleapis.com/fcm/send/x";
+  assert.equal((await asPage(browser(), "/api/alerts", { do: "on", address: good })).status, 401);
+  assert.equal((await fetch(`${BASE}/api/alerts`, { headers: { authorization: `Bearer ${key}`, "x-ts01": "1" } })).status, 401);
+  for (const address of ["https://example.com/x", "http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.dev/x", "https://evilpush.apple.com/x", "https://fcm.googleapis.com:8443/x", "https://a@fcm.googleapis.com/x", "file:///etc/passwd", 5, undefined])
+    assert.equal((await asPage(go, "/api/alerts", { do: "on", address })).status, 400, String(address));
+  for (const address of [good, "https://web.push.apple.com/x", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-by3p.notify.windows.com/w/?token=x"]) {
+    assert.equal((await asPage(go, "/api/alerts", { do: "on", address })).status, 200, address);
+    await asPage(go, "/api/alerts", { do: "off", address });
+  }
+  assert.equal((await asPage(go, "/api/alerts", { do: "sing", address: good })).status, 400);
+});

@@ -14,13 +14,14 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { OAuthProvider, insufficientScope } from "@cloudflare/workers-oauth-provider";
-import { computers, confirmPairing, hookApi, inbox, leaveInbox, statsPage } from "./hook.js";
+import { alerts, computers, confirmPairing, hookApi, inbox, leaveInbox, statsPage } from "./hook.js";
 export { GateStats, Inbox } from "./hook.js";
+export { PushKey } from "./push.js";
 import { HOME, PRIVACY, inboxPage, pairPage, requestPage } from "./pages.js";
 import { SCOPE, sessionUser, signIn } from "./signin.js";
 import { UUID, json, page, readBody } from "./util.js";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const KINDS = ["email", "message", "purchase", "booking", "code", "other"];
 const DEFAULT_TTL_S = 900;
@@ -289,10 +290,11 @@ const site = {
     if (api) return UUID.test(api) ? pageApi(request, env, api) : json(404, { error: "not found" });
     if (pathname.startsWith("/hook/")) return hookApi(request, env, stub);
     if (pathname === "/api/pair") return pairApi(request, env);
-    if (pathname === "/api/inbox" || pathname === "/api/computers") {
+    if (["/api/inbox", "/api/computers", "/api/alerts"].includes(pathname)) {
       const { user, refused } = await pageUser(request, env);
       if (refused) return refused;
       if (pathname === "/api/computers") return computers(request, env, user);
+      if (pathname === "/api/alerts") return alerts(request, env, user);
       return request.method === "GET" ? inbox(request, env, user) : json(405, { error: "use GET" });
     }
     if (pathname === "/stats.json") return statsPage(env);

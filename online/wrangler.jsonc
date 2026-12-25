@@ -20,13 +20,15 @@
     "bindings": [
       { "name": "REQUESTS", "class_name": "ApprovalRequest" },
       { "name": "INBOX", "class_name": "Inbox" },
-      { "name": "STATS", "class_name": "GateStats" }
+      { "name": "STATS", "class_name": "GateStats" },
+      { "name": "PUSH_KEY", "class_name": "PushKey" }
     ]
   },
   // Per IP, per minute. High because Claude's own servers share a few addresses.
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "8795", "simple": { "limit": 600, "period": 60 } }],
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ApprovalRequest"] },
-    { "tag": "v2", "new_sqlite_classes": ["Inbox", "GateStats"] }
+    { "tag": "v2", "new_sqlite_classes": ["Inbox", "GateStats"] },
+    { "tag": "v3", "new_sqlite_classes": ["PushKey"] }
   ]
 }

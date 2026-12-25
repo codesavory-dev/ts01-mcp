@@ -277,5 +277,7 @@ test("plugin wires the hook", () => {
   const [entry] = hooks.hooks.PreToolUse;
   assert.equal(entry.matcher, "*");
   assert.match(entry.hooks[0].command, /\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/gate\.mjs/);
-  assert.ok(entry.hooks[0].timeout >= 300);
+  // Claude Code runs the command if the hook outlives this, so it must be longer than our own wait.
+  assert.ok(entry.hooks[0].timeout >= parseConfig({}).timeoutS + 30);
+  assert.equal(parseConfig({ timeout_s: 9999 }).timeoutS, 900);
 });

@@ -13,6 +13,7 @@
 // We store the SHA-256 of the key, never the key.
 
 import { DurableObject } from "cloudflare:workers";
+import { pushAddress, pushKey, sendPush } from "./push.js";
 import { UUID, json, readBody } from "./util.js";
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -20,6 +21,7 @@ const ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I, L, O, U, 0, 1
 const CODE_S = 10 * 60;
 const MAX_TEXT = 4200;
 const MAX_WAIT_S = 25;
+const MAX_DEVICES = 10;
 
 const sha256hex = async (text) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -32,6 +34,7 @@ const text = (v, max) => (typeof v === "string" && v.length <= max ? v : null);
 /**
  * One per account: the ids of gate requests that still wait for an answer.
  * No text lives here. A page can wait on it, so a new request shows at once.
+ * It also keeps the addresses of the devices that asked for alerts.
  */
 export class Inbox extends DurableObject {
   waiters = new Set();
@@ -43,6 +46,30 @@ export class Inbox extends DurableObject {
     await this.ctx.storage.put(`r:${id}`, expiresAt);
     await this.ctx.storage.setAlarm(expiresAt + 1000);
     this.wake();
+    // Not awaited: a slow push service must not hold up the computer.
+    this.ctx.waitUntil(this.alert(Math.max(1, Math.round((expiresAt - Date.now()) / 1000))));
+  }
+  // The push service drops the alert once the request has expired.
+  async alert(ttlS) {
+    const devices = [...(await this.ctx.storage.list({ prefix: "d:" })).keys()];
+    return Promise.all(devices.map((key) => this.push(key, ttlS)));
+  }
+  async push(key, ttlS) {
+    const result = await sendPush(this.env, key.slice(2), ttlS);
+    if (result === "gone") await this.ctx.storage.delete(key);
+    return result;
+  }
+  async addDevice(address) {
+    await this.ctx.storage.put(`d:${address}`, Date.now());
+    const all = [...(await this.ctx.storage.list({ prefix: "d:" }))].sort((a, b) => b[1] - a[1]);
+    for (const [key] of all.slice(MAX_DEVICES)) await this.ctx.storage.delete(key);
+  }
+  async removeDevice(address) {
+    await this.ctx.storage.delete(`d:${address}`);
+  }
+  async testDevice(address) {
+    const key = `d:${address}`;
+    return (await this.ctx.storage.get(key)) ? this.push(key, 60) : "gone";
   }
   async remove(id) {
     if (await this.ctx.storage.delete(`r:${id}`)) this.wake();
@@ -194,6 +221,21 @@ export async function inbox(request, env, user) {
   return json(200, { requests: await inboxOf(env, user).wait(have, seconds) });
 }
 export const leaveInbox = (env, user, id) => inboxOf(env, user).remove(id);
+
+/** Alerts on the device that asks: get our public key, then turn them on, off, or send a test. */
+export async function alerts(request, env, user) {
+  if (request.method === "GET") return json(200, { key: await pushKey(env).publicKey() });
+  if (request.method !== "POST") return json(405, { error: "use GET or POST" });
+  const body = await readBody(request).catch(() => null);
+  const address = pushAddress(body?.address, env);
+  if (!address) return json(400, { error: "This browser's alert service is not supported." });
+  const box = inboxOf(env, user);
+  if (body.do === "on") await box.addDevice(address);
+  else if (body.do === "off") await box.removeDevice(address);
+  else if (body.do === "test") return json(200, { result: await box.testDevice(address) });
+  else return json(400, { error: "need do: on, off or test" });
+  return json(200, { on: body.do === "on" });
+}
 
 /** The account's paired computers: list them, or remove one. */
 export async function computers(request, env, user) {

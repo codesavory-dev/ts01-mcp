@@ -1,0 +1,14 @@
+{
+  "name": "TS-01 Inbox",
+  "short_name": "TS-01",
+  "id": "/inbox",
+  "start_url": "/inbox",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#efede6",
+  "theme_color": "#efede6",
+  "icons": [
+    { "src": "/img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

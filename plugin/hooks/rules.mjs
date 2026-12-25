@@ -99,13 +99,13 @@ export function parseConfig(cfg) {
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error("rules must be an object");
   if (cfg.mode !== undefined && cfg.mode !== "rules" && cfg.mode !== "strict") throw new Error('mode must be "rules" or "strict"');
   for (const k of ["hold", "allow"]) if (cfg[k] !== undefined && !Array.isArray(cfg[k])) throw new Error(`${k} must be a list`);
-  const t = Number(cfg.timeout_s ?? 300);
+  const t = Number(cfg.timeout_s ?? 900);
   if (!Number.isFinite(t)) throw new Error("timeout_s must be a number");
   return {
     mode: cfg.mode ?? "rules",
     hold: [...DEFAULTS, ...(cfg.hold ?? []).map((r, i) => ({ id: `user-${i + 1}`, why: "Matches one of your rules", ...r, locked: false }))].map(compile),
     allow: (cfg.allow ?? []).map(compile),
-    timeoutS: Math.min(Math.max(t, 1), 300),
+    timeoutS: Math.min(Math.max(t, 1), 900),
   };
 }
 

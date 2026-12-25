@@ -42,8 +42,8 @@ No tool can approve a request.
 The skill above asks Claude to check with you. The gate does not rely on Claude: in the projects you choose, a hook holds the risky tool calls until you approve them in your inbox. It never touches your other projects.
 
 1. In your own terminal, go to the project's folder and run `node <plugin folder>/hooks/pair.mjs`. The first time, open the link it prints, sign in with Google and press Pair. To cover another project, run it again in that folder.
-2. Keep https://ts01-mcp.codesavory.dev/inbox open on your phone.
-3. Work as usual. A held action shows there with its exact command. Approve or deny.
+2. On your phone, open https://ts01-mcp.codesavory.dev/inbox, sign in with the same Google account and press Turn on alerts. On iPhone and iPad, first tap Share, then Add to Home Screen, and open it from there.
+3. Work as usual. When an action is held, your phone gets an alert. Open it to see the exact command. Approve or deny.
 
 Held by default: deletes (`rm -rf`, `git clean -f`), force pushes and hard resets, deploys and publishes, dropping database tables, and connected tools that send, pay, delete or merge. Everything else passes untouched.
 
@@ -54,7 +54,7 @@ Your own rules go in `~/.claude/ts01-gate.json`:
   "mode": "rules",
   "hold": [{ "tool": "Bash", "match": "\\bmake\\s+release\\b", "why": "Cuts a release" }],
   "allow": [{ "tool": "Bash", "match": "wrangler deploy --dry-run" }],
-  "timeout_s": 300
+  "timeout_s": 900
 }
 ```
 
@@ -67,7 +67,7 @@ Your own rules go in `~/.claude/ts01-gate.json`:
 | `pair.mjs --status` | Shows the pairing and the covered projects |
 | `pair.mjs --remove` | Unpairs the computer and forgets the projects |
 
-Installing the plugin changes nothing by itself, also when you install it for your whole account. A session is covered when it was started in a covered project or runs a command there, so changing directory does not leave the gate. In a covered project it fails closed: denied, no answer in 5 minutes, no network, a pairing you removed on the inbox page, or a broken rules file all mean the action does not run. To stop using the gate: `node <plugin folder>/hooks/pair.mjs --remove`, then disable the plugin.
+Installing the plugin changes nothing by itself, also when you install it for your whole account. A session is covered when it was started in a covered project or runs a command there, so changing directory does not leave the gate. In a covered project it fails closed: denied, no answer in 15 minutes, no network, a pairing you removed on the inbox page, or a broken rules file all mean the action does not run. To stop using the gate: `node <plugin folder>/hooks/pair.mjs --remove`, then disable the plugin.
 
 What it can't do: it doesn't watch sessions in other projects, so one of those could change the gate's files. Rules match the text of a command, so a delete hidden inside a script passes unless you use strict mode. And it can't make you read before you press.
 
@@ -78,7 +78,7 @@ What it can't do: it doesn't watch sessions in other projects, so one of those c
 - Requests stay in memory and are gone when the program stops. Nothing is written to disk or sent to us or anyone else. No account, no tracking.
 - As with any tool, Claude itself sees the requests it files and your answers.
 
-The gate is the one part that talks to a server. For a held action it sends the tool's name, its exact input, the folder name and a hash of those to the TS-01 connector, so your inbox can show it. The hook reaches the connector at its `workers.dev` address (set in `hooks/gate.mjs`), because the main domain only lets browsers through. It is the same service as ts01-mcp.codesavory.dev. The text is deleted when you answer. Your pair key stays in your system keychain. See the [privacy page](https://ts01-mcp.codesavory.dev/privacy).
+The gate is the one part that talks to a server. For a held action it sends the tool's name, its exact input, the folder name and a hash of those to the TS-01 connector, so your inbox can show it. The hook reaches the connector at its `workers.dev` address (set in `hooks/gate.mjs`), because the main domain only lets browsers through. It is the same service as ts01-mcp.codesavory.dev. An alert to your phone carries no text, only that something waits. The text is deleted when you answer. Your pair key stays in your system keychain. See the [privacy page](https://ts01-mcp.codesavory.dev/privacy).
 
 ## Limits
 
