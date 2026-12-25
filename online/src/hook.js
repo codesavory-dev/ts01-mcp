@@ -200,8 +200,9 @@ export async function computers(request, env, user) {
   const prefix = `mine:${user}:`;
   if (request.method === "GET") {
     const { keys } = await env.OAUTH_KV.list({ prefix, limit: 50 });
-    const list = await Promise.all(keys.map(async (k) => ({ id: k.name.slice(prefix.length), ...(await env.OAUTH_KV.get(k.name, "json")) })));
-    return json(200, { computers: list });
+    // A key that was just deleted can stay in the list for a while with no value: leave it out.
+    const list = await Promise.all(keys.map(async (k) => [k.name.slice(prefix.length), await env.OAUTH_KV.get(k.name, "json")]));
+    return json(200, { computers: list.filter(([, v]) => v).map(([id, v]) => ({ id, ...v })) });
   }
   if (request.method !== "POST") return json(405, { error: "use GET or POST" });
   const id = (await readBody(request).catch(() => null))?.remove;
