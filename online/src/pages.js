@@ -361,8 +361,11 @@ async function decide(id, approve, card) {
   for (const b of card.querySelectorAll("button")) b.disabled = true;
   const r = await fetch("/api/r/" + id, { method: "POST", headers: H, body: JSON.stringify({ approve }) }).catch(() => null);
   if (r && r.status === 401) return signIn();
-  card.replaceChildren(el("div", "from", r && r.ok ? (approve ? "Approved." : "Denied.") : "That request is over."));
-  setTimeout(() => { card.remove(); cards.delete(id); count(); }, 1500);
+  // The server answers with the status it recorded. A press after the time ran out comes back as "expired".
+  const status = r && r.ok ? (await r.json().catch(() => ({}))).status : null;
+  const word = { approved: "Approved.", denied: "Denied.", expired: "Too late. The time ran out, so the action was refused.", cancelled: "The agent took this request back." }[status];
+  card.replaceChildren(el("div", "from", word || (r ? "That request is over." : "No connection. Your answer was not recorded.")));
+  setTimeout(() => { card.remove(); cards.delete(id); count(); }, status === (approve ? "approved" : "denied") ? 1500 : 6000);
 }
 async function add(id) {
   const card = el("div", "card");
