@@ -37,12 +37,41 @@ What happens:
 
 No tool can approve a request.
 
+## The gate
+
+The skill above asks Claude to check with you. The gate does not rely on Claude: a hook runs before every tool call and holds the risky ones until you approve them in your inbox.
+
+1. Pair this computer, in your own terminal: `node <plugin folder>/hooks/pair.mjs`. Open the link it prints, sign in with Google and press Pair.
+2. Keep https://ts01-mcp.codesavory.dev/inbox open on your phone.
+3. Work as usual. A held action shows there with its exact command. Approve or deny.
+
+Held by default: deletes (`rm -rf`, `git clean -f`), force pushes and hard resets, deploys and publishes, dropping database tables, and connected tools that send, pay, delete or merge. Everything else passes untouched.
+
+Your own rules go in `~/.claude/ts01-gate.json`:
+
+```json
+{
+  "mode": "rules",
+  "hold": [{ "tool": "Bash", "match": "\\bmake\\s+release\\b", "why": "Cuts a release" }],
+  "allow": [{ "tool": "Bash", "match": "wrangler deploy --dry-run" }],
+  "timeout_s": 300
+}
+```
+
+`"mode": "strict"` holds every action that is not read-only.
+
+It fails closed: not paired, denied, no answer in 5 minutes, no network or a broken rules file all mean the action does not run. Until you pair, held actions are refused. To stop using the gate: `node <plugin folder>/hooks/pair.mjs --remove`, then disable the plugin.
+
+What it can't do: rules match the text of a command, so a delete hidden inside a script passes unless you use strict mode. And it can't make you read before you press.
+
 ## What it runs and where your data goes
 
 - The plugin starts one local Node.js program from this folder. It has no dependencies and downloads nothing.
 - The first request opens the screen on `127.0.0.1`, which only your own computer can reach. If port 8788 is busy, it uses a free one. It closes when Claude Code closes.
 - Requests stay in memory and are gone when the program stops. Nothing is written to disk or sent to us or anyone else. No account, no tracking.
 - As with any tool, Claude itself sees the requests it files and your answers.
+
+The gate is the one part that talks to a server. For a held action it sends the tool's name, its exact input, the folder name and a hash of those to ts01-mcp.codesavory.dev, so your inbox can show it. The text is deleted when you answer. Your pair key stays in your system keychain. See the [privacy page](https://ts01-mcp.codesavory.dev/privacy).
 
 ## Limits
 

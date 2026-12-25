@@ -6,6 +6,7 @@
 //   *    /api/r/<id> what that page calls; needs the user's own session cookie
 //   *    /hook/...   the gate: a paired computer files held actions (hook.js)
 //   GET  /pair       the page where the user pairs a computer
+//   GET  /inbox      the page that lists what waits for the user
 //
 // Every request lives in its own Durable Object, named by a random id, and
 // belongs to the Google account that Claude is connected with. Only that account
@@ -13,12 +14,13 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { OAuthProvider, insufficientScope } from "@cloudflare/workers-oauth-provider";
-import { confirmPairing, hookApi, inbox, leaveInbox } from "./hook.js";
-import { HOME, PRIVACY, pairPage, requestPage } from "./pages.js";
+import { computers, confirmPairing, hookApi, inbox, leaveInbox, statsPage } from "./hook.js";
+export { GateStats, Inbox } from "./hook.js";
+import { HOME, PRIVACY, inboxPage, pairPage, requestPage } from "./pages.js";
 import { SCOPE, sessionUser, signIn } from "./signin.js";
 import { UUID, json, page, readBody } from "./util.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const KINDS = ["email", "message", "purchase", "booking", "code", "other"];
 const DEFAULT_TTL_S = 900;
@@ -265,7 +267,7 @@ async function pageApi(request, env, id) {
     const body = await readBody(request).catch(() => null);
     if (typeof body?.approve !== "boolean") return json(400, { error: "need {approve: true or false}" });
     out = await stub(env, id).decide(user, body.approve);
-    if (out.code === 200) await leaveInbox(env, user, id);
+    if (out.code === 200 || out.code === 404) await leaveInbox(env, user, id);
   } else return json(405, { error: "use GET or POST" });
   return json(out.code, out.item ?? { error: out.code === 404 ? "not found" : "another account" });
 }
@@ -287,18 +289,21 @@ const site = {
     if (api) return UUID.test(api) ? pageApi(request, env, api) : json(404, { error: "not found" });
     if (pathname.startsWith("/hook/")) return hookApi(request, env, stub);
     if (pathname === "/api/pair") return pairApi(request, env);
-    if (pathname === "/api/inbox") {
+    if (pathname === "/api/inbox" || pathname === "/api/computers") {
       const { user, refused } = await pageUser(request, env);
-      return refused ?? (request.method === "GET" ? inbox(env, user) : json(405, { error: "use GET" }));
+      if (refused) return refused;
+      if (pathname === "/api/computers") return computers(request, env, user);
+      return request.method === "GET" ? inbox(request, env, user) : json(405, { error: "use GET" });
     }
+    if (pathname === "/stats.json") return statsPage(env);
     const response = await signIn(request, env);
     if (response) return response;
     if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "use GET" });
     if (pathname === "/") return page(HOME);
     if (pathname === "/privacy") return page(PRIVACY);
-    if (pathname === "/pair") {
+    if (pathname === "/pair" || pathname === "/inbox") {
       const nonce = newNonce();
-      return page(pairPage(nonce), { nonce });
+      return page((pathname === "/pair" ? pairPage : inboxPage)(nonce), { nonce });
     }
     if (UUID.test(pathname.match(/^\/r\/([^/]+)$/)?.[1] ?? "")) {
       const nonce = newNonce();

@@ -12,6 +12,7 @@
 //
 // We store the SHA-256 of the key, never the key.
 
+import { DurableObject } from "cloudflare:workers";
 import { UUID, json, readBody } from "./util.js";
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -27,6 +28,90 @@ export const cleanCode = (text) => String(text ?? "").toUpperCase().replace(/[^A
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => ALPHABET[b % ALPHABET.length]).join("");
 const pretty = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 const text = (v, max) => (typeof v === "string" && v.length <= max ? v : null);
+
+/**
+ * One per account: the ids of gate requests that still wait for an answer.
+ * No text lives here. A page can wait on it, so a new request shows at once.
+ */
+export class Inbox extends DurableObject {
+  waiters = new Set();
+
+  wake() {
+    for (const done of [...this.waiters]) done();
+  }
+  async add(id, expiresAt) {
+    await this.ctx.storage.put(`r:${id}`, expiresAt);
+    await this.ctx.storage.setAlarm(expiresAt + 1000);
+    this.wake();
+  }
+  async remove(id) {
+    if (await this.ctx.storage.delete(`r:${id}`)) this.wake();
+  }
+  async list() {
+    const now = Date.now();
+    const live = [];
+    const dead = [];
+    for (const [key, expiresAt] of await this.ctx.storage.list({ prefix: "r:" })) {
+      if (expiresAt > now) live.push({ id: key.slice(2), expires_at: new Date(expiresAt).toISOString() });
+      else dead.push(key);
+    }
+    if (dead.length) await this.ctx.storage.delete(dead);
+    return live.sort((a, b) => a.expires_at.localeCompare(b.expires_at));
+  }
+  // Answers when the list differs from what the page has, or after `seconds`.
+  async wait(have, seconds) {
+    const same = async () => (await this.list()).map((r) => r.id).sort().join(",") === have;
+    if (seconds && (await same())) {
+      await new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          this.waiters.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, seconds * 1000);
+        this.waiters.add(done);
+      });
+    }
+    return this.list();
+  }
+  async alarm() {
+    const left = await this.list();
+    if (left.length) await this.ctx.storage.setAlarm(Date.parse(left[0].expires_at) + 1000);
+    this.wake();
+  }
+}
+
+/**
+ * How many paired computers filed at least one request in a week. A count is
+ * all we want, so it keeps a short hash of the pair, per week, for 8 weeks.
+ */
+export class GateStats extends DurableObject {
+  async mark(pairHash) {
+    await this.ctx.storage.put(`w:${weekOf(Date.now())}:${pairHash.slice(0, 16)}`, 1);
+  }
+  async weeks() {
+    const out = {};
+    const old = [];
+    const cutoff = weekOf(Date.now() - 8 * 7 * 86400000);
+    for (const key of (await this.ctx.storage.list({ prefix: "w:" })).keys()) {
+      const week = key.slice(2, 12);
+      if (week < cutoff) old.push(key);
+      else out[week] = (out[week] ?? 0) + 1;
+    }
+    if (old.length) await this.ctx.storage.delete(old);
+    return out;
+  }
+}
+
+// The Monday (UTC) of the week a moment falls in, as YYYY-MM-DD.
+export function weekOf(ms) {
+  const d = new Date(ms);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+const inboxOf = (env, user) => env.INBOX.get(env.INBOX.idFromName(user));
+const stats = (env) => env.STATS.get(env.STATS.idFromName("gate"));
 
 // The pair behind a request's key, or null.
 async function pairOf(request, env) {
@@ -87,8 +172,8 @@ async function fileRequest(request, env, pair, stub) {
     },
     pair.user,
   );
-  // So the account's inbox can find it. Holds no text, and goes when the request does.
-  await env.OAUTH_KV.put(`inbox:${pair.user}:${id}`, "", { expirationTtl: Math.max(ttl, 60), metadata: { expires_at: now + ttl * 1000 } });
+  await inboxOf(env, pair.user).add(id, now + ttl * 1000);
+  await stats(env).mark(pair.hash);
   return json(200, { id, approval_url: `${env.ORIGIN}/r/${id}` });
 }
 
@@ -101,16 +186,33 @@ async function waitFor(request, env, pair, stub) {
   return json(200, { id: item.id, status: item.status, hash: item.hash ?? null });
 }
 
-/** Gate requests that still wait for this account. Ids only: each page loads its own text. */
-export async function inbox(env, user) {
-  const prefix = `inbox:${user}:`;
-  const { keys } = await env.OAUTH_KV.list({ prefix, limit: 50 });
-  const requests = keys
-    .filter((k) => (k.metadata?.expires_at ?? 0) > Date.now())
-    .map((k) => ({ id: k.name.slice(prefix.length), expires_at: new Date(k.metadata.expires_at).toISOString() }));
-  return json(200, { requests });
+/** Gate requests that still wait for this account. Ids only: the page loads each one's text. */
+export async function inbox(request, env, user) {
+  const q = new URL(request.url).searchParams;
+  const seconds = Math.min(Math.max(Number(q.get("wait_s")) || 0, 0), MAX_WAIT_S);
+  const have = (q.get("have") ?? "").split(",").filter((id) => UUID.test(id)).sort().join(",");
+  return json(200, { requests: await inboxOf(env, user).wait(have, seconds) });
 }
-export const leaveInbox = (env, user, id) => env.OAUTH_KV.delete(`inbox:${user}:${id}`);
+export const leaveInbox = (env, user, id) => inboxOf(env, user).remove(id);
+
+/** The account's paired computers: list them, or remove one. */
+export async function computers(request, env, user) {
+  const prefix = `mine:${user}:`;
+  if (request.method === "GET") {
+    const { keys } = await env.OAUTH_KV.list({ prefix, limit: 50 });
+    const list = await Promise.all(keys.map(async (k) => ({ id: k.name.slice(prefix.length), ...(await env.OAUTH_KV.get(k.name, "json")) })));
+    return json(200, { computers: list });
+  }
+  if (request.method !== "POST") return json(405, { error: "use GET or POST" });
+  const id = (await readBody(request).catch(() => null))?.remove;
+  if (!HEX64.test(id ?? "") || !(await env.OAUTH_KV.get(prefix + id))) return json(404, { error: "no such computer" });
+  await env.OAUTH_KV.delete(`pair:${id}`);
+  await env.OAUTH_KV.delete(prefix + id);
+  return json(200, { removed: true });
+}
+
+/** Public: a count per week, nothing else. */
+export const statsPage = async (env) => json(200, { active_computers_by_week: await stats(env).weeks() });
 
 export async function hookApi(request, env, stub) {
   const { pathname } = new URL(request.url);

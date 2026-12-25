@@ -13,6 +13,7 @@ const SESSION = "__Host-ts01-session";
 const LOGIN = "__Host-ts01-login";
 const SESSION_S = 24 * 60 * 60;
 const LOGIN_S = 10 * 60;
+const PAGES = ["pair", "inbox"]; // pages, besides a request, that sign-in may return to
 
 const enc = new TextEncoder();
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -140,8 +141,8 @@ async function authorize(request, env) {
 // The user opens an approval page, or the pairing page, without a session.
 async function login(request, env) {
   const q = new URL(request.url).searchParams;
-  const id = q.get("to") === "pair" ? "pair" : (q.get("r") ?? "");
-  if (id !== "pair" && !UUID.test(id)) return page(messagePage("That link is incomplete."), { status: 400 });
+  const id = PAGES.includes(q.get("to")) ? q.get("to") : (q.get("r") ?? "");
+  if (!PAGES.includes(id) && !UUID.test(id)) return page(messagePage("That link is incomplete."), { status: 400 });
   const data = { state: `page.${random()}`, nonce: random(), verifier: random(), id };
   return redirect(await googleUrl(env, data), new Headers({ "set-cookie": await setCookie(env, LOGIN, data, LOGIN_S, "Lax") }));
 }
@@ -154,7 +155,7 @@ async function callback(request, env) {
     if (!data || data.state !== params.get("state")) throw new SignInError("This sign-in expired. Open the link again.");
     const headers = new Headers({ "set-cookie": `${LOGIN}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax` });
     if (code) headers.append("set-cookie", await sessionCookie(env, await googleUser(env, code, data)));
-    return redirect(data.id === "pair" ? `${env.ORIGIN}/pair` : `${env.ORIGIN}/r/${data.id}`, headers);
+    return redirect(PAGES.includes(data.id) ? `${env.ORIGIN}/${data.id}` : `${env.ORIGIN}/r/${data.id}`, headers);
   }
   const { request: asked, data, headers } = await env.OAUTH_PROVIDER.finishUpstream(request);
   if (!code) return redirect(authorizationErrorRedirect(asked, "access_denied"), headers);

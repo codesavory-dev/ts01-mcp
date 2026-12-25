@@ -248,16 +248,19 @@ export const HOME = plain("TS-01 connector", `
 <li>An agent that controls a browser where you're signed in could press the button itself. Don't give one that access.</li>
 <li>Requests expire after 15 minutes unless the agent asks for longer, up to 24 hours.</li>
 </ul>
+<h2>The gate for Claude Code</h2>
+<p>The tools above let an agent ask. The gate makes it wait. The <a href="https://github.com/codesavory-dev/ts01-mcp">TS-01 plugin</a> for Claude Code holds risky actions, such as deletes, force pushes and deploys, and shows the exact command in your <a href="/inbox">inbox</a>. The action runs only after you approve it there. You pair your computer once on the <a href="/pair">pair page</a>.</p>
 <h2>Help</h2>
 <p><a href="mailto:support@codesavory.dev">support@codesavory.dev</a> · <a href="https://github.com/codesavory-dev/ts01-mcp">Source code</a> · <a href="/privacy">Privacy</a></p>`);
 
 export const PRIVACY = plain("Privacy · TS-01 connector", `
 <h1>Privacy</h1>
-<p>For the TS-01 connector at ts01-mcp.codesavory.dev, run by Thirdstop, a Codesavory studio. Last updated 23 December 2026.</p>
+<p>For the TS-01 connector at ts01-mcp.codesavory.dev, run by Thirdstop, a Codesavory studio. Last updated 24 December 2026.</p>
 <h2>What we store</h2>
-<p>Two things:</p>
+<p>Three things:</p>
 <ul>
-<li>What the agent sends for one request: title, detail, type, amount, recipient and agent name.</li>
+<li>What the agent sends for one request: title, detail, type, amount, recipient and agent name. For the gate in Claude Code, that is the tool's name, its exact input such as the command, the folder it runs in, and a fingerprint (a hash) of those.</li>
+<li>If you pair a computer for the gate: a hash of the key that computer made, the computer's name, and the date. The key itself never leaves your computer.</li>
 <li>A scrambled form (a hash) of your Google account number, to tie requests to you. We ask Google for nothing else, so we don't get your name, email or contacts.</li>
 </ul>
 <p></p>
@@ -265,7 +268,10 @@ export const PRIVACY = plain("Privacy · TS-01 connector", `
 <table>
 <tr><th>Data</th><th>Deleted</th></tr>
 <tr><td>The request's text</td><td>As soon as you approve or deny, or when it is cancelled or expires (24 hours at most)</td></tr>
-<tr><td>The answer and its times</td><td>One hour after that</td></tr>
+<tr><td>The answer, its times, and a gate request's fingerprint</td><td>One hour after that</td></tr>
+<tr><td>The list of your requests that still wait</td><td>When each one is answered or expires</td></tr>
+<tr><td>A paired computer</td><td>When you remove it on the inbox page or unpair it on the computer</td></tr>
+<tr><td>A count of computers that used the gate each week</td><td>After 8 weeks. It holds a short hash per computer, no text</td></tr>
 <tr><td>The connection between the app and your account</td><td>30 days after you connect, or when the app disconnects. Then you sign in again</td></tr>
 </table>
 <h2>How we use it</h2>
@@ -318,4 +324,91 @@ go.onclick = async () => {
   }
   go.disabled = false;
 };
+</script>`);
+
+// The inbox: gate requests that wait for the signed-in account, newest list
+// within seconds. Everything a computer sent is set as text, never as HTML.
+export const inboxPage = (nonce) => plain("Inbox · TS-01", `
+<style>
+  .card { border:1px solid var(--line); border-radius:12px; padding:16px; margin:0 0 14px; }
+  .card .from { font-size:13px; color:var(--mut); letter-spacing:.04em; }
+  .card h2 { margin:6px 0 10px; font-size:22px; }
+  .card pre { margin:0 0 14px; padding:12px; border-radius:8px; background:rgba(127,127,127,.14); font:500 15px/1.45 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:40vh; overflow:auto; }
+  .card .where { font-size:13px; color:var(--mut); margin:-6px 0 12px; overflow-wrap:anywhere; }
+  .row { display:flex; gap:10px; } .row button { flex:1; min-height:48px; border-radius:10px; border:1px solid var(--line); font-weight:700; font-size:17px; background:none; }
+  .row .yes { background:var(--sig); border-color:var(--sig); color:#fff; }
+  #pcs li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 0; border-bottom:1px solid var(--line); }
+  #pcs { list-style:none; padding:0; margin:0; } #pcs button { min-height:36px; padding:0 12px; border:1px solid var(--line); border-radius:8px; background:none; }
+</style>
+<h1>Waiting for you</h1>
+<p id="say" role="status">Loading.</p>
+<div id="list"></div>
+<h2>Paired computers</h2>
+<ul id="pcs"></ul>
+<p class="small">A paired computer can send actions here. It can never approve one. Keep this page open on your phone while your agent works.</p>
+<script nonce="${nonce}">
+const H = { "x-ts01": "1", "content-type": "application/json" };
+const list = document.getElementById("list"), say = document.getElementById("say"), pcs = document.getElementById("pcs");
+const cards = new Map();
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+function signIn() {
+  say.textContent = "Sign in to see your requests. ";
+  const a = el("a", "", "Sign in with Google");
+  a.href = "/login?to=inbox";
+  say.append(a);
+}
+async function decide(id, approve, card) {
+  for (const b of card.querySelectorAll("button")) b.disabled = true;
+  const r = await fetch("/api/r/" + id, { method: "POST", headers: H, body: JSON.stringify({ approve }) }).catch(() => null);
+  if (r && r.status === 401) return signIn();
+  card.replaceChildren(el("div", "from", r && r.ok ? (approve ? "Approved." : "Denied.") : "That request is over."));
+  setTimeout(() => { card.remove(); cards.delete(id); count(); }, 1500);
+}
+async function add(id) {
+  const card = el("div", "card");
+  cards.set(id, card);
+  const r = await fetch("/api/r/" + id, { headers: H }).catch(() => null);
+  const it = r && r.ok ? await r.json() : null;
+  if (!it || it.status !== "pending") return void cards.delete(id);
+  const until = new Date(it.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const row = el("div", "row"), no = el("button", "", "Deny"), yes = el("button", "yes", "Approve");
+  no.onclick = () => decide(id, false, card);
+  yes.onclick = () => decide(id, true, card);
+  row.append(no, yes);
+  card.append(el("div", "from", it.agent + " · until " + until), el("h2", "", it.title), el("pre", "", it.detail), it.cwd ? el("div", "where", "in " + it.cwd) : "", row);
+  list.prepend(card);
+}
+function count() {
+  const n = list.children.length;
+  say.textContent = n ? n + (n === 1 ? " action waits." : " actions wait.") : "Nothing is waiting.";
+  document.title = (n ? "(" + n + ") " : "") + "Inbox · TS-01";
+}
+async function loop() {
+  let first = true;
+  for (;;) {
+    const have = [...cards.keys()].join(",");
+    const r = await fetch("/api/inbox?wait_s=" + (first ? 0 : 20) + "&have=" + have, { headers: H }).catch(() => null);
+    first = false;
+    if (r && r.status === 401) return signIn();
+    if (!r || !r.ok) { say.textContent = "No connection. Trying again."; await new Promise((ok) => setTimeout(ok, 3000)); continue; }
+    const ids = (await r.json()).requests.map((x) => x.id);
+    for (const [id, card] of cards) if (!ids.includes(id) && !card.querySelector("button:disabled")) { card.remove(); cards.delete(id); }
+    await Promise.all(ids.filter((id) => !cards.has(id)).map(add));
+    count();
+  }
+}
+async function computers() {
+  const r = await fetch("/api/computers", { headers: H }).catch(() => null);
+  if (!r || !r.ok) return;
+  const all = (await r.json()).computers;
+  pcs.replaceChildren(...all.map((c) => {
+    const li = el("li"), b = el("button", "", "Remove");
+    b.onclick = async () => { b.disabled = true; await fetch("/api/computers", { method: "POST", headers: H, body: JSON.stringify({ remove: c.id }) }); computers(); };
+    li.append(el("span", "", c.label + " · since " + new Date(c.created_at).toLocaleDateString()), b);
+    return li;
+  }));
+  if (!all.length) pcs.replaceChildren(el("li", "", "None yet. Run the pair command from the TS-01 plugin on your computer."));
+}
+loop();
+computers();
 </script>`);

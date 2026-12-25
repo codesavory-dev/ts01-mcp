@@ -301,3 +301,46 @@ for (const approve of [true, false]) {
     assert.equal(JSON.parse(out).hookSpecificOutput.permissionDecision, approve ? "allow" : "deny");
   });
 }
+
+it("gate: the inbox hears a new action within seconds, and shows only what still waits", async () => {
+  const { key, go } = await paired("ana-inbox");
+  assert.deepEqual((await (await asPage(go, "/api/inbox")).json()).requests, []);
+  const started = Date.now();
+  const waiting = asPage(go, "/api/inbox?wait_s=20&have=").then((r) => r.json());
+  await new Promise((ok) => setTimeout(ok, 400));
+  const a = await (await hook("POST", "/hook/request", key, action())).json();
+  assert.deepEqual((await waiting).requests.map((r) => r.id), [a.id]);
+  assert.ok(Date.now() - started < 5000, "shown within 5 s");
+  const b = await (await hook("POST", "/hook/request", key, action({ text: "git push --force", ttl_s: 10 }))).json();
+  assert.deepEqual((await (await asPage(go, `/api/inbox?wait_s=20&have=${a.id}`)).json()).requests.map((r) => r.id).sort(), [a.id, b.id].sort());
+  await press(go, a.approval_url, { approve: false });
+  assert.deepEqual((await (await asPage(go, `/api/inbox?wait_s=20&have=${a.id},${b.id}`)).json()).requests.map((r) => r.id), [b.id]);
+  assert.equal((await asPage(browser(), "/api/inbox")).status, 401);
+  assert.equal((await fetch(`${BASE}/api/inbox`)).status, 403);
+  const page = browser();
+  assert.equal(goes(await page(back(goes(await page(`${BASE}/login?to=inbox`)), "ana-inbox"))), `${BASE}/inbox`);
+  assert.match(await (await page(`${BASE}/inbox`)).text(), /Waiting for you/);
+});
+
+it("gate: the account lists its computers and can remove one", async () => {
+  const { key, go } = await paired("ana-computers", "desk-mac");
+  const other = await paired("ben-computers", "ben-pc");
+  const { computers } = await (await asPage(go, "/api/computers")).json();
+  assert.deepEqual(computers.map((c) => [c.id, c.label]), [[sha(key), "desk-mac"]]);
+  assert.equal((await asPage(other.go, "/api/computers", { remove: sha(key) })).status, 404); // not theirs
+  assert.equal((await hook("POST", "/hook/request", key, action())).status, 200);
+  assert.equal((await asPage(go, "/api/computers", { remove: sha(key) })).status, 200);
+  assert.equal((await hook("POST", "/hook/request", key, action())).status, 401);
+  assert.deepEqual((await (await asPage(go, "/api/computers")).json()).computers, []);
+});
+
+it("gate: the weekly count goes up by one computer, however many actions it files", async () => {
+  const week = async () => Object.values((await (await fetch(`${BASE}/stats.json`)).json()).active_computers_by_week).reduce((a, b) => a + b, 0);
+  const { key } = await paired("ana-count");
+  const before = await week();
+  for (let i = 0; i < 3; i++) await hook("POST", "/hook/request", key, action());
+  const after = await week();
+  assert.ok(after >= before + 1, `${before} -> ${after}`);
+  const text = JSON.stringify(await (await fetch(`${BASE}/stats.json`)).json());
+  assert.match(text, /^\{"active_computers_by_week":\{("\d{4}-\d\d-\d\d":\d+,?)+\}\}$/); // numbers only
+});

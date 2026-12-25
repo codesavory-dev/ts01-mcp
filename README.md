@@ -42,6 +42,10 @@ The [`plugin/`](plugin) folder packages the same tools with a skill that tells C
 /plugin install thirdstop-ts01 --marketplace codesavory-dev/ts01-mcp
 ```
 
+## The gate (Claude Code)
+
+The MCP tools let an agent ask. The plugin's gate makes it wait: a `PreToolUse` hook holds risky tool calls (deletes, force pushes, deploys, dropped tables, sends and payments through connected tools), shows the exact input in your inbox at https://ts01-mcp.codesavory.dev/inbox, and lets the call run only after you approve that exact action there. Not paired, denied, timed out or offline all mean it does not run. Setup and rules are in [`plugin/README.md`](plugin/README.md#the-gate).
+
 ## Online version
 
 [`online/`](online) is the same idea as a hosted connector: a Cloudflare Worker with Google sign-in. A request belongs to the Google account the agent is connected with. Only that account can see it or answer it, and its text is deleted once it is decided. There is no `list_pending` yet.

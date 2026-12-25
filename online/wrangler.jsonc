@@ -15,8 +15,17 @@
   "routes": [{ "pattern": "ts01-mcp.codesavory.dev", "custom_domain": true }],
   // Off on purpose: the privacy page says request text is never logged.
   "observability": { "enabled": false },
-  "durable_objects": { "bindings": [{ "name": "REQUESTS", "class_name": "ApprovalRequest" }] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "REQUESTS", "class_name": "ApprovalRequest" },
+      { "name": "INBOX", "class_name": "Inbox" },
+      { "name": "STATS", "class_name": "GateStats" }
+    ]
+  },
   // Per IP, per minute. High because Claude's own servers share a few addresses.
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "8795", "simple": { "limit": 600, "period": 60 } }],
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ApprovalRequest"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ApprovalRequest"] },
+    { "tag": "v2", "new_sqlite_classes": ["Inbox", "GateStats"] }
+  ]
 }
