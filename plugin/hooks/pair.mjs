@@ -11,7 +11,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { getKey, removeKey, setKey } from "./keychain.mjs";
 
-const BASE = (process.env.TS01_GATE_URL || "https://ts01-mcp.codesavory.dev").replace(/\/+$/, "");
+// The connector's workers.dev address. Programs cannot use ts01-mcp.codesavory.dev:
+// that domain's bot challenge only lets browsers through. Same worker, hook API only.
+const BASE = (process.env.TS01_GATE_URL || "https://ts01-connector.surya-dakshina.workers.dev").replace(/\/+$/, "");
 const say = (line) => process.stdout.write(line + "\n");
 
 async function call(method, path, { key, body } = {}) {

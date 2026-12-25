@@ -342,9 +342,14 @@ const oauth = (env) =>
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.origin !== env.ORIGIN) return Response.redirect(env.ORIGIN + url.pathname + url.search, 308);
+    // The worker's workers.dev address serves the hook API only. Programs on a
+    // paired computer call it there, because the zone's bot challenge stops
+    // anything that is not a browser. Every other path goes to the main address.
+    const side = url.origin !== env.ORIGIN;
+    if (side && !url.pathname.startsWith("/hook/")) return Response.redirect(env.ORIGIN + url.pathname + url.search, 308);
     const { success } = await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "local" });
     if (!success) return json(429, { error: "Too many requests. Try again in a minute." }, { "retry-after": "60" });
+    if (side) return hookApi(request, env, stub);
     return oauth(env).fetch(request, env, ctx);
   },
 };

@@ -10,7 +10,8 @@
   // GOOGLE_CLIENT_SECRET, set with: npx wrangler secret put GOOGLE_CLIENT_SECRET
   "vars": { "ORIGIN": "https://ts01-mcp.codesavory.dev", "GOOGLE_CLIENT_ID": "478062067632-r4vo7udh1qacklc3ev633dr5j4tcm0gv.apps.googleusercontent.com" },
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "85cf1131267d4ba7a6656e6f84bb11a0" }],
-  "workers_dev": false,
+  // On for the hook API only: worker.js sends every other path to the custom domain.
+  "workers_dev": true,
   "preview_urls": false,
   "routes": [{ "pattern": "ts01-mcp.codesavory.dev", "custom_domain": true }],
   // Off on purpose: the privacy page says request text is never logged.
